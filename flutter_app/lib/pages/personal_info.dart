@@ -6,22 +6,65 @@ import 'profile_page.dart';
 import 'role_page.dart';
 import 'phone_page.dart';
 
-class PersonalInfoPage extends StatelessWidget {
-  final String? userId;
-  final String name;
-  final String username;       // ใช้โชว์เป็น name@ku.th
+/// ------------------------------
+/// Mock API models & service
+/// ------------------------------
+class PersonalInfoData {
+  final String userId;
+  final String firstName;
+  final String lastName;
+  final String username;
   final String avatarUrl;
 
-  const PersonalInfoPage({
-    super.key,
-    this.userId,
-    this.name = '—',
-    this.username = '—',
-    this.avatarUrl = '',
+  const PersonalInfoData({
+    required this.userId,
+    required this.firstName,
+    required this.lastName,
+    required this.username,
+    required this.avatarUrl,
   });
+}
+
+class PersonalInfoApi {
+  static const _mockUserId = 'U1234567';
+  static const _mockFirstName = 'Dekyingtumtim';
+  static const _mockLastName = 'NaUniCom';
+  static const _mockUsername = 'tumtim';
+  static const _mockAvatar =
+      'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop';
+
+  static Future<PersonalInfoData> fetchPersonalInfo({String? userId}) async {
+    await Future.delayed(const Duration(milliseconds: 800));
+    return const PersonalInfoData(
+      userId: _mockUserId,
+      firstName: _mockFirstName,
+      lastName: _mockLastName,
+      username: _mockUsername,
+      avatarUrl: _mockAvatar,
+    );
+  }
+}
+
+class PersonalInfoPage extends StatefulWidget {
+  final String? userId;
+
+  const PersonalInfoPage({super.key, this.userId});
 
   static const _brandGreen = Color(0xFF556B2F);
   static const _mintBg = Color(0xFFE6F0E6);
+
+  @override
+  State<PersonalInfoPage> createState() => _PersonalInfoPageState();
+}
+
+class _PersonalInfoPageState extends State<PersonalInfoPage> {
+  late Future<PersonalInfoData> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = PersonalInfoApi.fetchPersonalInfo(userId: widget.userId);
+  }
 
   void _onDockTap(BuildContext context, int i) {
     Navigator.of(context).pushAndRemoveUntil(
@@ -34,7 +77,6 @@ class PersonalInfoPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
@@ -53,121 +95,133 @@ class PersonalInfoPage extends StatelessWidget {
           'Personal Information',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: Color(0xFF006400),
+            color: Colors.black,
           ),
         ),
       ),
-
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            const SizedBox(height: 8),
-
-            // Avatar with border (ตามภาพ)
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Color(0xFF5AA7FF), width: 2),
-              ),
-              child: CircleAvatar(
-                radius: 50,
-                backgroundImage:
-                    avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
-                child: avatarUrl.isEmpty
-                    ? const Icon(Icons.person, size: 50, color: Color(0xFF3E3A66))
-                    : null,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // Name
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                name,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black,
-                ),
-              ),
-            ),
-
-            // Email
-            const SizedBox(height: 4),
-            Text(
-              '$username@ku.th',
-              style: const TextStyle(
-                fontSize: 14,
-                color: Colors.grey,
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // Mint card
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              decoration: BoxDecoration(
-                color: _mintBg,
-                borderRadius: BorderRadius.circular(16),
-              ),
+      body: FutureBuilder<PersonalInfoData>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const _InfoTile(icon: Icons.badge_outlined, title: 'User id'),
-                  const Divider(height: 0),
-                  const _InfoTile(icon: Icons.person_outline, title: 'First name', chevron: true),
-                  const Divider(height: 0),
-                  const _InfoTile(icon: Icons.person_2_outlined, title: 'Last name', chevron: true),
-                  const Divider(height: 0),
-                  _InfoTile(
-                    icon: Icons.phone_rounded,
-                    title: 'Phone',
-                    chevron: true,
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => PhonePage()),
-                      );
+                  const Text('เกิดข้อผิดพลาดในการโหลดข้อมูล'),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _future = PersonalInfoApi.fetchPersonalInfo(userId: widget.userId);
+                      });
                     },
-                  ),
-                  const Divider(height: 0),
-                  _InfoTile(
-                    icon: Icons.info_outline,
-                    title: 'Allergies',
-                    chevron: true,
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const AllergiesPage()),
-                      );
-                    },
-                  ),
-                  const Divider(height: 0),
-                  _InfoTile(
-                    icon: Icons.group_outlined,
-                    title: 'Roles',
-                    chevron: true,
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const RolePage()),
-                      );
-                    },
+                    child: const Text('ลองอีกครั้ง'),
                   ),
                 ],
               ),
+            );
+          }
+
+          final data = snapshot.data!;
+
+          return SingleChildScrollView(
+            child: Column(
+              children: [
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Color(0xFF5AA7FF), width: 2),
+                  ),
+                  child: CircleAvatar(
+                    radius: 50,
+                    backgroundImage: NetworkImage(data.avatarUrl),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    data.firstName + ' ' + data.lastName,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${data.username}@ku.th',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.grey,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  decoration: BoxDecoration(
+                    color: PersonalInfoPage._mintBg,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      _InfoTile(icon: Icons.badge_outlined, title: 'User id: ${data.userId}'),
+                      const Divider(height: 0),
+                      _InfoTile(icon: Icons.person_outline, title: 'First name: ${data.firstName}'),
+                      const Divider(height: 0),
+                      _InfoTile(icon: Icons.person_2_outlined, title: 'Last name: ${data.lastName}'),
+                      const Divider(height: 0),
+                      _InfoTile(
+                        icon: Icons.phone_rounded,
+                        title: 'Phone: +66 88-888-8888',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const PhonePage()),
+                          );
+                        },
+                      ),
+                      const Divider(height: 0),
+                      _InfoTile(
+                        icon: Icons.info_outline,
+                        title: 'Allergies',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const AllergiesPage()),
+                          );
+                        },
+                      ),
+                      const Divider(height: 0),
+                      _InfoTile(
+                        icon: Icons.group_outlined,
+                        title: 'Roles',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const RolePage()),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
             ),
-
-            const SizedBox(height: 24),
-          ],
-        ),
+          );
+        },
       ),
-
-      // bottom dock ตามภาพ (ถ้าไม่ต้องการ เอาออกได้)
       bottomNavigationBar: BottomDockNav(
-        index: -1, // ไม่ไฮไลต์แท็บใด
+        index: -1,
         onTap: (i) => _onDockTap(context, i),
         items: const [
           BottomDockItem(icon: Icons.home_filled, label: 'Home'),
@@ -207,15 +261,7 @@ class _InfoTile extends StatelessWidget {
         ),
       ),
       trailing: chevron ? const Icon(Icons.arrow_forward_ios, size: 16) : null,
-      onTap: onTap ??
-          (chevron
-              ? () {
-                  // TODO: นำทางไปแก้ไข field นั้น ๆ
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('$title (mock)')),
-                  );
-                }
-              : null),
+      onTap: onTap,
     );
   }
 }
