@@ -5,8 +5,6 @@ import 'package:http/http.dart' as http;
 
 import '../components/header_section_1.dart';
 import '../components/search_bar.dart';
-import 'hashtag_feed_page.dart';
-
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -231,12 +229,8 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget _trendTile(TrendItem t) {
   return ListTile(
     onTap: () {
-      // ถ้ามี tag ใช้ tag, ถ้าไม่มีใช้ title แล้วตัด # ออก
-      final tag = (t.tag ?? t.title).replaceFirst('#', '');
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => HashtagFeedPage(hashtag: tag),
-        ),
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('เปิด ${t.title}')),
       );
     },
     title: Text(

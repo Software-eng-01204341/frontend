@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_app/pages/food_allergies_page.dart' show FoodAllergiesPage;
-import 'package:flutter_app/pages/health_allergies.dart' as health;
+import 'food_allergies_page.dart';
+import 'health_allergies.dart';
 import 'home_page.dart';
 import 'explore_page.dart';
 import 'events_page.dart';
@@ -8,29 +8,6 @@ import 'personal_info.dart';
 import '../components/bottom_nav.dart';
 import 'app_shell.dart';
 
-// Mock API and model class for profile info
-class ProfileData {
-  final String avatarUrl;
-  final String username;
-  final String email;
-  ProfileData({
-    required this.avatarUrl,
-    required this.username,
-    required this.email,
-  });
-}
-
-class AllergiesApi {
-  // Simulate fetching profile asynchronously
-  static Future<ProfileData> fetchProfile() async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    return ProfileData(
-      avatarUrl: '', // Placeholder for avatar URL if any
-      username: 'John Doe',
-      email: 'john.doe@example.com',
-    );
-  }
-}
 
 class AllergiesPage extends StatefulWidget {
   const AllergiesPage({super.key});
@@ -44,13 +21,6 @@ class AllergiesPage extends StatefulWidget {
 
 class _AllergiesPageState extends State<AllergiesPage> {
   int _selectedIndex = 2;
-  late Future<ProfileData> _profileFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _profileFuture = AllergiesApi.fetchProfile();
-  }
 
   void _onItemTapped(int index) {
     if (index == _selectedIndex) return;
@@ -140,131 +110,113 @@ class _AllergiesPageState extends State<AllergiesPage> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
           child: SingleChildScrollView(
-            child: FutureBuilder<ProfileData>(
-              future: _profileFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                } else if (snapshot.hasError) {
-                  return Center(child: Text('Failed to load profile'));
-                } else if (!snapshot.hasData) {
-                  return const SizedBox.shrink();
-                }
-                final profile = snapshot.data!;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    CircleAvatar(
-                      radius: 50,
-                      backgroundColor: AllergiesPage._brandGreen,
-                      backgroundImage: (profile.avatarUrl.isNotEmpty)
-                          ? NetworkImage(profile.avatarUrl)
-                          : null,
-                      child: profile.avatarUrl.isEmpty
-                          ? const Icon(Icons.person, color: Colors.white, size: 50)
-                          : null,
-                    ),
-                    const SizedBox(height: 16),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          profile.username,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.black,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 24,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          profile.email,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 30),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AllergiesPage._mintBg,
-                        borderRadius: BorderRadius.circular(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CircleAvatar(
+                  radius: 48,
+                  backgroundColor: AllergiesPage._brandGreen,
+                  child: const Icon(Icons.person, color: Colors.white, size: 48),
+                ),
+                const SizedBox(height: 16),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: const [
+                    Text(
+                      "Username",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.black87,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: Text(
-                              "Allergies",
-                              style: TextStyle(
-                                color: AllergiesPage._brandGreen,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 20,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                            minLeadingWidth: 24,
-                            horizontalTitleGap: 8,
-                            visualDensity: const VisualDensity(horizontal: 0, vertical: -2),
-                            leading: const Icon(Icons.lunch_dining, color: Color(0xFF006400), size: 24),
-                            title: const Text(
-                              "Food",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w400,
-                                color: Colors.black,
-                                fontSize: 16,
-                              ),
-                            ),
-                            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => FoodAllergiesPage()),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 6),
-                          SizedBox(
-                            height: 12,
-                            child: const Divider(height: 0),
-                          ),
-                          const SizedBox(height: 6),
-                          ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                            minLeadingWidth: 24,
-                            horizontalTitleGap: 8,
-                            visualDensity: const VisualDensity(horizontal: 0, vertical: -2),
-                            leading: const Icon(Icons.favorite_border, color: Color(0xFF006400), size: 24),
-                            title: const Text(
-                              "Health",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w400,
-                                color: Colors.black,
-                                fontSize: 16,
-                              ),
-                            ),
-                            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const health.HealthAllergiesPage()),
-                              );
-                            },
-                          ),
-                        ],
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      "user@example.com",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontSize: 16,
                       ),
                     ),
                   ],
-                );
-              },
+                ),
+                const SizedBox(height: 30),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AllergiesPage._mintBg,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Text(
+                          "Allergies",
+                          style: TextStyle(
+                            color: AllergiesPage._brandGreen,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        minLeadingWidth: 24,
+                        horizontalTitleGap: 8,
+                        visualDensity: const VisualDensity(horizontal: 0, vertical: -2),
+                        leading: const Icon(Icons.lunch_dining, color: Color(0xFF006400), size: 24),
+                        title: const Text(
+                          "Food",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w400,
+                            color: Colors.black,
+                            fontSize: 16,
+                          ),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const FoodAllergiesPage()),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 12,
+                        child: const Divider(height: 0),
+                      ),
+                      const SizedBox(height: 6),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        minLeadingWidth: 24,
+                        horizontalTitleGap: 8,
+                        visualDensity: const VisualDensity(horizontal: 0, vertical: -2),
+                        leading: const Icon(Icons.favorite_border, color: Color(0xFF006400), size: 24),
+                        title: const Text(
+                          "Health",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w400,
+                            color: Colors.black,
+                            fontSize: 16,
+                          ),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const HealthAllergiesPage()),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
