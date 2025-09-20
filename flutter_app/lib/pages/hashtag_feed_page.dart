@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import '../components/header_section_1.dart'; // AvatarButton / SettingsButton
+import '../components/header_section_explore.dart'; // AvatarButton / SettingsButton
 import '../components/search_bar.dart';       // SearchBarField
 import '../components/post_card.dart';        // PostCard ของคุณ
 import '../models/post.dart' as models;
+
+import '../components/filter_pill.dart';
+import 'filter_sheet.dart';
 
 class HashtagFeedPage extends StatefulWidget {
   final String hashtag;        // "#อยากลาออก" หรือ "อยากลาออก"
@@ -137,37 +140,65 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        leadingWidth: 54,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Center(
-            child: AvatarButton(
-              radius: 18,
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('เปิดโปรไฟล์')),
-                );
-              },
+       appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(56),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+            child: Row(
+              children: [
+                // ← back
+                IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                const SizedBox(width: 8),
+
+                // Search
+                Expanded(
+                  child: SizedBox(
+                    height: 40,
+                    child: SearchBarField(
+                      controller: _searchCtrl,
+                      hintText: 'Search in #$_tagNoHash',
+                      onSubmitted: (_) => setState(() {}),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 8),
+
+                // ⬅️ Filter pill (แทน Cancel)
+                FilterPill(
+                  label: 'Filter',
+                  leading: Icons.filter_list,
+                  onTap: () async {
+                    final res = await showModalBottomSheet<FilterSheetResult>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => FilterBottomSheet(
+                        loadFilters: mockLoadFilters,   // TODO: เปลี่ยนเป็น API จริงได้
+                      ),
+                    );
+                    if (res != null) {
+                      // TODO: ใช้ res เพื่อเรียก API/ฟิลเตอร์โพสต์ตามเงื่อนไขที่เลือก
+                      // ตัวอย่างชั่วคราว: แค่ snackBar โชว์ว่ามีการเลือก
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Applied filter: ${res.categoryIds.length} categories, '
+                            '${res.facultyIds.length} faculties, ${res.departmentIds.length} depts, '
+                            '${res.clubIds.length} clubs, ${res.rolesIds.length} roles')),
+                      );
+                    }
+                  },
+                ),
+              ],
             ),
           ),
         ),
-        titleSpacing: 0,
-        title: SearchBarField(
-          controller: _searchCtrl,
-          hintText: 'Search in #$_tagNoHash',
-          onSubmitted: (_) => setState(() {}),
-        ),
-        actions: [
-          SettingsButton(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('เปิด Settings')),
-              );
-            },
-          ),
-        ],
       ),
+
       body: RefreshIndicator(
         onRefresh: _loadFirstPage,
         child: _buildBody(),
@@ -259,7 +290,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: list.length + 2,
       separatorBuilder: (_, index) =>
-          index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
+          index == 0 ? const SizedBox.shrink() : const SizedBox(height: 6), // ไม่มีเส้นคั่น
       itemBuilder: (context, index) {
         if (index == 0) return _trendingHeader();
 
