@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import '../components/header_section_explore.dart'; // AvatarButton / SettingsButton
 import '../components/search_bar.dart';       // SearchBarField
 import '../components/post_card.dart';        // PostCard ของคุณ
 import '../models/post.dart' as models;
 
 import '../components/filter_pill.dart';
 import 'filter_sheet.dart';
+
+import '../components/header_section_hashtag.dart';
 
 class HashtagFeedPage extends StatefulWidget {
   final String hashtag;        // "#อยากลาออก" หรือ "อยากลาออก"
@@ -140,62 +141,14 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(56),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
-            child: Row(
-              children: [
-                // ← back
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                const SizedBox(width: 8),
-
-                // Search
-                Expanded(
-                  child: SizedBox(
-                    height: 40,
-                    child: SearchBarField(
-                      controller: _searchCtrl,
-                      hintText: 'Search in #$_tagNoHash',
-                      onSubmitted: (_) => setState(() {}),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(width: 8),
-
-                // ⬅️ Filter pill (แทน Cancel)
-                FilterPill(
-                  label: 'Filter',
-                  leading: Icons.filter_list,
-                  onTap: () async {
-                    final res = await showModalBottomSheet<FilterSheetResult>(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (_) => FilterBottomSheet(
-                        loadFilters: mockLoadFilters,   // TODO: เปลี่ยนเป็น API จริงได้
-                      ),
-                    );
-                    if (res != null) {
-                      // TODO: ใช้ res เพื่อเรียก API/ฟิลเตอร์โพสต์ตามเงื่อนไขที่เลือก
-                      // ตัวอย่างชั่วคราว: แค่ snackBar โชว์ว่ามีการเลือก
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Applied filter: ${res.categoryIds.length} categories, '
-                            '${res.facultyIds.length} faculties, ${res.departmentIds.length} depts, '
-                            '${res.clubIds.length} clubs, ${res.rolesIds.length} roles')),
-                      );
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(140), // สูงขึ้นให้พอดี HeaderSection
+        child: HeaderSection(
+          onAvatarTap: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('เปิดโปรไฟล์')),
+            );
+          },
         ),
       ),
 
@@ -205,6 +158,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
       ),
     );
   }
+
 
   // Header: "Trending ↑" (center) + ชื่อแฮชแท็ก
   Widget _trendingHeader() {
