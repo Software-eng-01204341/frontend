@@ -5,6 +5,7 @@ import 'home_page.dart';
 import 'explore_page.dart';
 import 'add_post_page.dart';
 import 'events_page.dart';
+import 'explore_tab_shell.dart';
 
 class AppShell extends StatefulWidget {
   final int initialIndex;
@@ -16,6 +17,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late int index;
+  final GlobalKey<NavigatorState> _exploreNavKey = GlobalKey<NavigatorState>();
 
   // บันทึกว่าหน้าไหนถูกสร้างแล้วบ้าง (เริ่มที่หน้าแรก)
   final _built = <bool>[true, false, false, false];
@@ -26,7 +28,7 @@ class _AppShellState extends State<AppShell> {
   Widget _createPage(int i) {
     switch (i) {
       case 1:
-        return const ExplorePage();
+        return ExploreTabShell(navKey: _exploreNavKey);
       case 2:
         return const AddPostPage();
       case 3:
@@ -56,18 +58,44 @@ class _AppShellState extends State<AppShell> {
         }),
       ),
       bottomNavigationBar: BottomDockNav(
-        index: index,
-        onTap: (i) => setState(() {
+      index: index,
+      items: const [
+        BottomDockItem(icon: Icons.home_filled, label: 'Home'),
+        BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
+        BottomDockItem(icon: Icons.add_box_rounded, label: 'Add'),
+        BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
+      ],
+      onTap: (i) {
+        // ถ้ากด Explore
+        if (i == 1) {
+          if (index == 1) {
+            // อยู่แท็บ Explore อยู่แล้ว -> pop กลับหน้า root ของแท็บ
+            _exploreNavKey.currentState?.popUntil(
+              (r) => r.settings.name == '/explore/root' || r.isFirst,
+            );
+          } else {
+            // สลับไปแท็บ Explore ก่อน แล้วค่อย pop ในเฟรมถัดไป (ให้ Navigator มีตัวตน)
+            setState(() {
+              index = 1;
+              _built[1] = true;
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _exploreNavKey.currentState?.popUntil(
+                (r) => r.settings.name == '/explore/root' || r.isFirst,
+              );
+            });
+          }
+          return;
+        }
+
+        // กรณีแท็บอื่น ๆ
+        setState(() {
           index = i;
-          _built[i] = true; // สร้างหน้านี้ครั้งแรกตอนถูกเลือก
-        }),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_box_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
-      ),
+          _built[i] = true;
+        });
+      },
+    ),
+
     );
   }
 }
