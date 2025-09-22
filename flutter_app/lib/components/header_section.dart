@@ -15,7 +15,7 @@ class HeaderSection extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             // ---------- แถวบน: Avatar ซ้าย + KU/COM ขวา ----------
             Row(

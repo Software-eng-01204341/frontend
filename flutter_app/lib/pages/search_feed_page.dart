@@ -7,7 +7,6 @@ import '../components/search_bar.dart';
 import '../components/post_card.dart';
 import '../models/post.dart' as models;
 
-// ✅ เพิ่ม import ของ FilterPill และ BottomSheet
 import '../components/filter_pill.dart';
 import 'filter_sheet.dart';
 
@@ -112,6 +111,7 @@ class _SearchFeedPageState extends State<SearchFeedPage> {
     }
   }
 
+ //------------------------UI--------------------------//
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -141,13 +141,13 @@ class _SearchFeedPageState extends State<SearchFeedPage> {
                   ),
                   const SizedBox(width: 8),
 
-                  // ✅ FilterPill
+                  // FilterPill
                   FilterPill(
                     label: _activeFilterCount > 0
-                        ? 'Filter (${_activeFilterCount})'
-                        : 'Filter',
+                        ? 'filter (${_activeFilterCount})'
+                        : 'filter',
                     selected: _activeFilterCount > 0,
-                    leading: Icons.filter_alt_outlined,
+                    leading: Icons.filter_list,
                     onTap: _openFilterSheet,
                   ),
                 ],
