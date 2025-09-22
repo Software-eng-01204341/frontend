@@ -259,10 +259,15 @@ class _ProfilePageState extends State<ProfilePage> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (context) => const HomePage()),
-            );
+            if (Navigator.canPop(context)) {
+              Navigator.pop(context); // กลับไป route เดิมที่อยู่ใต้ AppShell
+            } else {
+              // เผื่อกรณีเปิดมาจาก deep link หรือไม่มีอะไรให้ pop
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => AppShell(initialIndex: 0)),
+              );
+            }
           },
         ),
       ),

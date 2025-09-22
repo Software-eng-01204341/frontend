@@ -202,10 +202,9 @@ class _ExplorePageState extends State<ExplorePage> {
     return ListTile(
       onTap: () {
         final tag = (t.tag ?? t.title).replaceFirst('#', '');
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => HashtagFeedPage(hashtag: tag),
-          ),
+        Navigator.of(context).pushNamed(
+          HashtagFeedPage.routeName,
+          arguments: tag,
         );
       },
       title: Text(
