@@ -12,7 +12,8 @@ import '../components/filter_pill.dart';
 import 'filter_sheet.dart';
 import 'post_page.dart';
 
-import '../components/header_section_hashtag.dart';
+import '../components/header_section_explore.dart';
+import '../pages/profile/profile_page.dart';
 
 class HashtagFeedPage extends StatefulWidget {
   static const routeName = '/hashtag';
@@ -146,10 +147,10 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(140), // สูงขึ้นให้พอดี HeaderSection
-        child: HeaderSection(
-          onAvatarTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('เปิดโปรไฟล์')),
+        child: HeaderSectionExplore(
+           onAvatarTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ProfilePage()),
             );
           },
         ),

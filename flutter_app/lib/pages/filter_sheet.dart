@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../components/app_colors.dart';
+import '../components/app_colors.dart'; 
 
-/// ---------- Models ----------
+/* ─────────── Models ─────────── */
 class OptionItem {
   final String id;
   final String label;
@@ -9,10 +9,10 @@ class OptionItem {
 }
 
 class FilterData {
-  final List<OptionItem> faculties;           // Roles > Faculty (with Departments)
-  final List<OptionItem> clubs;               // Roles > Clubs
-  final List<OptionItem> categories;          // Category tab
-  final List<OptionItem> roles;               // Roles > Others (Student/Teacher/Staff)
+  final List<OptionItem> faculties;                 // faculty list
+  final List<OptionItem> clubs;                     // club list
+  final List<OptionItem> categories;                // category list
+  final List<OptionItem> roles;                     // other roles
   final Map<String, List<OptionItem>> departmentsByFaculty; // facultyId -> departments
 
   FilterData({
@@ -22,46 +22,9 @@ class FilterData {
     required this.roles,
     Map<String, List<OptionItem>>? departmentsByFaculty,
   }) : departmentsByFaculty = departmentsByFaculty ?? {};
-
-  FilterData mergeWith({
-    List<OptionItem>? faculties,
-    List<OptionItem>? clubs,
-    List<OptionItem>? categories,
-    List<OptionItem>? roles,
-    Map<String, List<OptionItem>>? departmentsByFaculty,
-  }) {
-    List<OptionItem> _mergeList(List<OptionItem> base, List<OptionItem>? inc) {
-      if (inc == null) return base;
-      final byId = {for (final o in base) o.id: o};
-      for (final o in inc) {
-        byId[o.id] = o; // API overrides base on same id
-      }
-      return byId.values.toList();
-    }
-
-    Map<String, List<OptionItem>> _mergeMap(
-      Map<String, List<OptionItem>> base,
-      Map<String, List<OptionItem>>? inc,
-    ) {
-      if (inc == null) return base;
-      final out = <String, List<OptionItem>>{...base};
-      for (final e in inc.entries) {
-        out[e.key] = _mergeList(base[e.key] ?? const [], e.value);
-      }
-      return out;
-    }
-
-    return FilterData(
-      faculties: _mergeList(this.faculties, faculties),
-      clubs: _mergeList(this.clubs, clubs),
-      categories: _mergeList(this.categories, categories),
-      roles: _mergeList(this.roles, roles),
-      departmentsByFaculty: _mergeMap(this.departmentsByFaculty, departmentsByFaculty),
-    );
-  }
 }
 
-/// Result back to caller
+/* ─────────── Result ─────────── */
 class FilterSheetResult {
   final Set<String> facultyIds;
   final Set<String> clubIds;
@@ -77,59 +40,18 @@ class FilterSheetResult {
     this.rolesIds = const <String>{},
   });
 
-  FilterSheetResult copyWith({
-    Set<String>? facultyIds,
-    Set<String>? clubIds,
-    Set<String>? categoryIds,
-    Set<String>? departmentIds,
-    Set<String>? rolesIds,
-  }) {
-    return FilterSheetResult(
-      facultyIds: facultyIds ?? this.facultyIds,
-      clubIds: clubIds ?? this.clubIds,
-      categoryIds: categoryIds ?? this.categoryIds,
-      departmentIds: departmentIds ?? this.departmentIds,
-      rolesIds: rolesIds ?? this.rolesIds,
-    );
-  }
-
   @override
   String toString() {
     return 'FilterSheetResult(faculty=$facultyIds, dept=$departmentIds, clubs=$clubIds, cat=$categoryIds, roles=$rolesIds)';
   }
 }
 
-/// Left menu: ONLY 2 top-level tabs
+/* ─────────── Tabs ─────────── */
 enum _TabId { roles, category }
 
-/// Roles sub-menu buttons (left)
-enum _RolesSub { faculty, clubs, others }
-
-/// Global-search suggestion types
-enum _SugType { faculty, department, club, category, role }
-
-class _Suggestion {
-  final _SugType type;
-  final String id;
-  final String label;
-  final String? parentFacultyId;
-  final String? parentFacultyLabel;
-
-  const _Suggestion({
-    required this.type,
-    required this.id,
-    required this.label,
-    this.parentFacultyId,
-    this.parentFacultyLabel,
-  });
-}
-
-/// ---------- Bottom Sheet ----------
+/* ─────────── Bottom Sheet ─────────── */
 class FilterBottomSheet extends StatefulWidget {
-  /// Load filters from backend API
   final Future<FilterData> Function() loadFilters;
-
-  /// Initial selections
   final FilterSheetResult initial;
 
   const FilterBottomSheet({
@@ -143,42 +65,29 @@ class FilterBottomSheet extends StatefulWidget {
 }
 
 class _FilterBottomSheetState extends State<FilterBottomSheet> {
-  _TabId _current = _TabId.roles; // default
-  _RolesSub _currentRolesSub = _RolesSub.faculty;
+  _TabId _tab = _TabId.roles; // current tab
+
+  // dropdown open state
+  bool _openFaculty = false;
+  bool _openClubs = false;
+  bool _openOthers = false;
 
   // selections
-  late Set<String> _facultySel;
-  late Set<String> _clubSel;
-  late Set<String> _categorySel;
-  late Set<String> _rolesSel;
-  late Set<String> _deptSel;
-
-  // future cache
-  late Future<FilterData> _filtersFuture;
-
-  // scroll + section keys
-  final ScrollController _rightScroll = ScrollController();
-  // Top-level sections
-  final _rolesTopKey = GlobalKey();
-  final _categoryTopKey = GlobalKey();
-  // Sub-sections inside Roles
-  final _rolesFacultyKey = GlobalKey();
-  final _rolesClubsKey = GlobalKey();
-  final _rolesOthersKey = GlobalKey();
-
-  // faculty -> expanded departments?
+  late Set<String> _facultySel, _clubSel, _categorySel, _rolesSel, _deptSel;
   final Map<String, bool> _deptOpenByFaculty = {};
 
-  // expand toggles
+  // expand state for long lists
   bool _expandClubs = false;
   bool _expandCategories = false;
   bool _expandRolesOthers = false;
   static const int _showLimit = 10;
 
-  // ---------- Global Search ----------
-  final TextEditingController _searchCtl = TextEditingController();
-  final FocusNode _searchFn = FocusNode();
-  String _globalQuery = '';
+  // data future
+  late Future<FilterData> _filtersFuture;
+
+  // search
+  final _searchCtl = TextEditingController();
+  String _query = '';
 
   @override
   void initState() {
@@ -189,660 +98,107 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     _deptSel = {...widget.initial.departmentIds};
     _rolesSel = {...widget.initial.rolesIds};
 
-    // All data from API — no hardcoded base defaults
-    _filtersFuture = widget.loadFilters().then((data) {
-      for (final f in data.faculties) {
+    _filtersFuture = widget.loadFilters().then((d) {
+      for (final f in d.faculties) {
         _deptOpenByFaculty.putIfAbsent(f.id, () => false);
       }
-      return data;
+      return d;
     });
-
-    _rightScroll.addListener(_onRightScroll);
 
     _searchCtl.addListener(() {
-      setState(() {
-        _globalQuery = _searchCtl.text.trim();
-      });
+      setState(() => _query = _searchCtl.text.trim());
     });
   }
 
-  @override
-  void dispose() {
-    _rightScroll.removeListener(_onRightScroll);
-    _rightScroll.dispose();
-    _searchCtl.dispose();
-    _searchFn.dispose();
-    super.dispose();
-  }
-
-  // ===== Scroll-sync: update left highlight while right pane scrolls =====
-  void _onRightScroll() {
-    if (_globalQuery.isNotEmpty) return; // don't auto-switch while searching
-    _maybeUpdateCurrent(_rolesTopKey, _TabId.roles);
-    _maybeUpdateCurrent(_categoryTopKey, _TabId.category);
-
-    if (_current == _TabId.roles) {
-      _maybeUpdateCurrentRolesSub();
-    }
-  }
-
-  void _maybeUpdateCurrent(GlobalKey key, _TabId tab) {
-    final ctx = key.currentContext;
-    if (ctx == null) return;
-    final box = ctx.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final top = box.localToGlobal(Offset.zero).dy;
-    if (top < 140 && top > -box.size.height / 2) {
-      if (_current != tab) setState(() => _current = tab);
-    }
-  }
-
-  bool _isInView(GlobalKey key) {
-    final ctx = key.currentContext;
-    if (ctx == null) return false;
-    final box = ctx.findRenderObject() as RenderBox?;
-    if (box == null) return false;
-    final top = box.localToGlobal(Offset.zero).dy;
-    return top < 220 && top > -box.size.height * 0.4;
-  }
-
-  void _maybeUpdateCurrentRolesSub() {
-    if (_isInView(_rolesFacultyKey)) {
-      if (_currentRolesSub != _RolesSub.faculty) {
-        setState(() => _currentRolesSub = _RolesSub.faculty);
-      }
-    } else if (_isInView(_rolesClubsKey)) {
-      if (_currentRolesSub != _RolesSub.clubs) {
-        setState(() => _currentRolesSub = _RolesSub.clubs);
-      }
-    } else if (_isInView(_rolesOthersKey)) {
-      if (_currentRolesSub != _RolesSub.others) {
-        setState(() => _currentRolesSub = _RolesSub.others);
-      }
-    }
-  }
-
-  // Smooth scroll to a section
-  void _scrollTo(GlobalKey key) {
-    final ctx = key.currentContext;
-    if (ctx == null) return;
-    Scrollable.ensureVisible(
-      ctx,
-      alignment: 0.05,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
-  }
-
-  void _clearAll() {
-    setState(() {
-      _facultySel.clear();
-      _clubSel.clear();
-      _categorySel.clear();
-      _deptSel.clear();
-      _rolesSel.clear();
-      for (final k in _deptOpenByFaculty.keys) {
-        _deptOpenByFaculty[k] = false;
-      }
-    });
-  }
-
-  void _apply() {
-    Navigator.of(context).pop(
-      FilterSheetResult(
-        facultyIds: _facultySel,
-        clubIds: _clubSel,
-        categoryIds: _categorySel,
-        departmentIds: _deptSel,
-        rolesIds: _rolesSel,
-      ),
-    );
-  }
-
-  // ---------- SEARCH UI ----------
-  Widget _buildSearchBar(FilterData data) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: TextField(
-            controller: _searchCtl,
-            focusNode: _searchFn,
-            decoration: InputDecoration(
-              isDense: true,
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'Search (Faculty/Dept/Clubs/Categories/Roles)',
-              hintStyle: const TextStyle(fontSize: 14),
-              filled: true,
-              fillColor: const Color(0xFFF5F5F5),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(60),
-                borderSide: BorderSide.none,
-              ),
-              suffixIcon: (_globalQuery.isNotEmpty)
-                  ? IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        setState(() {
-                          _globalQuery = '';
-                          _searchCtl.clear();
-                        });
-                      },
-                    )
-                  : null,
-            ),
-            textInputAction: TextInputAction.search,
-          ),
-        ),
-        if (_globalQuery.isNotEmpty)
-          SizedBox(
-            height: MediaQuery.of(context).size.height * 0.40,
-            child: _buildSuggestions(data, _globalQuery),
-          )
-      ],
-    );
-  }
-
-  Widget _buildSuggestions(FilterData data, String queryRaw) {
-    final q = queryRaw.toLowerCase();
-    final suggestions = <_Suggestion>[];
-
-    // Faculty + Departments
-    for (final f in data.faculties) {
-      if (f.label.toLowerCase().contains(q)) {
-        suggestions.add(_Suggestion(type: _SugType.faculty, id: f.id, label: f.label));
-      }
-      for (final d in (data.departmentsByFaculty[f.id] ?? const <OptionItem>[])) {
-        if (d.label.toLowerCase().contains(q)) {
-          suggestions.add(_Suggestion(
-            type: _SugType.department,
-            id: d.id,
-            label: d.label,
-            parentFacultyId: f.id,
-            parentFacultyLabel: f.label,
-          ));
-        }
-      }
-    }
-
-    // Clubs
-    for (final c in data.clubs) {
-      if (c.label.toLowerCase().contains(q)) {
-        suggestions.add(_Suggestion(type: _SugType.club, id: c.id, label: c.label));
-      }
-    }
-
-    // Categories
-    for (final c in data.categories) {
-      if (c.label.toLowerCase().contains(q)) {
-        suggestions.add(_Suggestion(type: _SugType.category, id: c.id, label: c.label));
-      }
-    }
-
-    // Roles (Others)
-    for (final r in data.roles) {
-      if (r.label.toLowerCase().contains(q)) {
-        suggestions.add(_Suggestion(type: _SugType.role, id: r.id, label: r.label));
-      }
-    }
-
-    if (suggestions.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: 8),
-        child: Text(
-          'No matches in Faculty/Departments/Clubs/Categories/Roles',
-          style: TextStyle(color: Colors.black54),
-        ),
-      );
-    }
-
-    final fac  = suggestions.where((s) => s.type == _SugType.faculty).toList();
-    final dept = suggestions.where((s) => s.type == _SugType.department).toList();
-    final club = suggestions.where((s) => s.type == _SugType.club).toList();
-    final cat  = suggestions.where((s) => s.type == _SugType.category).toList();
-    final role = suggestions.where((s) => s.type == _SugType.role).toList();
-
-    Widget _group(String title, List<_Suggestion> items, Color color) {
-      if (items.isEmpty) return const SizedBox.shrink();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-            child: Row(
-              children: [
-                Container(
-                  width: 3, height: 14,
-                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
-                ),
-                const SizedBox(width: 6),
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-              ],
-            ),
-          ),
-          ...items.take(8).map((s) => ListTile(
-                dense: true,
-                visualDensity: const VisualDensity(vertical: -2),
-                title: Text(s.label),
-                subtitle: (s.type == _SugType.department && s.parentFacultyLabel != null)
-                    ? Text('Department · ${s.parentFacultyLabel}', style: const TextStyle(fontSize: 12))
-                    : null,
-                trailing: _typeChip(s.type),
-                onTap: () => _onSelectSuggestion(data, s),
-              )),
-          const SizedBox(height: 4),
-        ],
-      );
-    }
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: const [BoxShadow(blurRadius: 10, color: Color(0x14000000), offset: Offset(0, 2))],
-        border: Border.all(color: const Color(0xFFEAEAEA)),
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            _group('Faculty', fac, Colors.teal),
-            _group('Departments', dept, Colors.teal.shade700),
-            _group('Clubs', club, Colors.indigo),
-            _group('Categories', cat, Colors.orange),
-            _group('Roles (Others)', role, Colors.brown),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _typeChip(_SugType t) {
-    String text; Color color;
-    switch (t) {
-      case _SugType.faculty:    text = 'Faculty';    color = Colors.teal; break;
-      case _SugType.department: text = 'Dept.';      color = Colors.teal.shade700; break;
-      case _SugType.club:       text = 'Club';       color = Colors.indigo; break;
-      case _SugType.category:   text = 'Category';   color = Colors.orange; break;
-      case _SugType.role:       text = 'Role';       color = Colors.brown; break;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(.08),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color, width: 1),
-      ),
-      child: Text(text, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600)),
-    );
-  }
-
-  void _onSelectSuggestion(FilterData data, _Suggestion s) {
-    setState(() {
-      switch (s.type) {
-        case _SugType.faculty:
-          _toggleFaculty(data, s.id);
-          _scrollTo(_rolesTopKey);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.faculty;
-          break;
-        case _SugType.department:
-          final fid = s.parentFacultyId!;
-          if (!_facultySel.contains(fid)) _facultySel.add(fid);
-          _openOnlyFaculty(fid);
-          _deptSel.contains(s.id) ? _deptSel.remove(s.id) : _deptSel.add(s.id);
-          _scrollTo(_rolesTopKey);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.faculty;
-          break;
-        case _SugType.club:
-          _clubSel.contains(s.id) ? _clubSel.remove(s.id) : _clubSel.add(s.id);
-          _scrollTo(_rolesTopKey);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.clubs;
-          break;
-        case _SugType.category:
-          _categorySel.contains(s.id) ? _categorySel.remove(s.id) : _categorySel.add(s.id);
-          _scrollTo(_categoryTopKey);
-          _current = _TabId.category;
-          break;
-        case _SugType.role:
-          _rolesSel.contains(s.id) ? _rolesSel.remove(s.id) : _rolesSel.add(s.id);
-          _scrollTo(_rolesTopKey);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.others;
-          break;
-      }
-    });
-  }
-
-  void _openOnlyFaculty(String fid) {
-    for (final key in _deptOpenByFaculty.keys) {
-      _deptOpenByFaculty[key] = (key == fid);
-    }
-  }
-
-  void _toggleFaculty(FilterData data, String facultyId) {
-    final isSelected = _facultySel.contains(facultyId);
-    if (isSelected) {
-      setState(() {
-        _facultySel.remove(facultyId);
-        _deptOpenByFaculty[facultyId] = false;
-      });
-    } else {
-      setState(() {
-        _facultySel.add(facultyId);
-        _openOnlyFaculty(facultyId);
-      });
-    }
-  }
-
-  // ===== UI =====
   @override
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
-      initialChildSize: 0.82,
+      initialChildSize: 0.86,
       minChildSize: 0.6,
       maxChildSize: 0.95,
       builder: (context, controller) {
         return FutureBuilder<FilterData>(
           future: _filtersFuture,
           builder: (context, snap) {
-            final left = _buildLeftMenu();
-            Widget right;
-
+            Widget child;
             if (snap.connectionState == ConnectionState.waiting) {
-              right = const Center(child: CircularProgressIndicator());
+              child = const Center(child: CircularProgressIndicator());
             } else if (snap.hasError || !snap.hasData) {
-              right = Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Failed to load filters'),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () => setState(() { _filtersFuture = widget.loadFilters(); }),
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              );
+              child = const Center(child: Text('Failed to load'));
             } else {
-              right = Column(
+              final data = snap.data!;
+              child = Column(
                 children: [
-                  _buildSearchBar(snap.data!),
+                  const SizedBox(height: 8),
+                  _grabber(),
+                  const SizedBox(height: 8),
+
+                  // top-left text
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Filters',
+                          style: TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.sage)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  _segmentedTabs(),
+                  const SizedBox(height: 8),
+                  _searchBar(),
                   const Divider(height: 1),
-                  Expanded(child: _buildRightPanels(snap.data!)),
+
+                  Expanded(
+                    child: (_tab == _TabId.roles)
+                        ? _rolesPanel(data)
+                        : _categoryPanel(data),
+                  ),
+                  _bottomButtons(),
                 ],
               );
             }
-
-            return _sheetScaffold(left: left, right: right);
+            return Material(
+              color: Colors.white,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              child: child,
+            );
           },
         );
       },
     );
   }
 
-  Widget _sheetScaffold({required Widget left, required Widget right}) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+  /* ─────────── UI helpers ─────────── */
+  Widget _grabber() => Container(
+        width: 40,
+        height: 4,
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+
+  Widget _segmentedTabs() {
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: Material(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        child: Column(
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 40, height: 4,
-              decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(2)),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: Row(
-                children: [
-                  // << ย่อคอลัมน์ซ้ายจาก 140 -> 112 >>
-                  SizedBox(width: 112, child: left),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: right),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                boxShadow: [BoxShadow(blurRadius: 12, color: Color(0x22000000), offset: Offset(0, -2))],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _clearAll,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.deepGreen,
-                        side: const BorderSide(color: AppColors.sage),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
-                      ),
-                      child: const Text('Clear'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _apply,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.sage,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
-                      ),
-                      child: const Text('Apply'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ===== Left menu (Roles box has NO dropdown now) =====
-  Widget _buildLeftMenu() {
-    final bool isRolesActive = (_globalQuery.isEmpty && _current == _TabId.roles);
-    final bool isCategoryActive = (_globalQuery.isEmpty && _current == _TabId.category);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
-      children: [
-        // ===== Box: Roles (no dropdown) =====
-        Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: InkWell(
-            onTap: () {
-              if (_globalQuery.isNotEmpty) return;
-              _scrollTo(_rolesTopKey);
-              setState(() {
-                _current = _TabId.roles;
-              });
-            },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
-              decoration: BoxDecoration(
-                color: isRolesActive ? Colors.white : const Color(0xFFF5F5F5),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isRolesActive ? AppColors.sage : const Color(0xFFE0E0E0),
-                  width: 1.0,
-                ),
-                boxShadow: isRolesActive
-                    ? const [BoxShadow(
-                        blurRadius: 10,
-                        color: Color(0x15000000),
-                        offset: Offset(0, 2),
-                      )]
-                    : const [],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 2,
-                    height: 14, // เตี้ยลง
-                    decoration: BoxDecoration(
-                      color: isRolesActive ? AppColors.sage : const Color(0xFFBDBDBD),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Roles',
-                    style: TextStyle(
-                      fontSize: 13, // เล็กลง
-                      fontWeight: isRolesActive ? FontWeight.w700 : FontWeight.w500,
-                      color: isRolesActive ? AppColors.sage : Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        // sub menu under Roles — always shown when current tab is Roles
-        if (_current == _TabId.roles) ...[
-          const SizedBox(height: 10),
-          _rolesSubButton(
-            title: 'Faculty',
-            active: _currentRolesSub == _RolesSub.faculty,
-            onTap: () {
-              if (_globalQuery.isNotEmpty) return;
-              _scrollTo(_rolesFacultyKey);
-              setState(() => _currentRolesSub = _RolesSub.faculty);
-            },
-          ),
-          _rolesSubButton(
-            title: 'Clubs',
-            active: _currentRolesSub == _RolesSub.clubs,
-            onTap: () {
-              if (_globalQuery.isNotEmpty) return;
-              _scrollTo(_rolesClubsKey);
-              setState(() => _currentRolesSub = _RolesSub.clubs);
-            },
-          ),
-          _rolesSubButton(
-            title: 'Others',
-            active: _currentRolesSub == _RolesSub.others,
-            onTap: () {
-              if (_globalQuery.isNotEmpty) return;
-              _scrollTo(_rolesOthersKey);
-              setState(() => _currentRolesSub = _RolesSub.others);
-            },
-          ),
-        ],
-
-        const SizedBox(height: 16),
-
-        // ===== Box: Category (unchanged logic; smaller size) =====
-        InkWell(
-          onTap: () {
-            if (_globalQuery.isNotEmpty) return;
-            _scrollTo(_categoryTopKey);
-            setState(() {
-              _current = _TabId.category;
-              // (no dropdown to collapse)
-            });
-          },
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
-            decoration: BoxDecoration(
-              color: isCategoryActive ? Colors.white : const Color(0xFFF5F5F5),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isCategoryActive ? AppColors.sage : const Color(0xFFE0E0E0),
-                width: 1.0,
-              ),
-              boxShadow: isCategoryActive
-                  ? const [BoxShadow(blurRadius: 10, color: Color(0x15000000), offset: Offset(0, 2))]
-                  : const [],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 2, height: 14,
-                  decoration: BoxDecoration(
-                    color: isCategoryActive ? AppColors.sage : const Color(0xFFBDBDBD),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Category',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.black87),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Square full-width button for Roles sub items (smaller)
-  Widget _rolesSubButton({
-    required String title,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: SizedBox(
+        height: 44,
+        child: Container(
           decoration: BoxDecoration(
-            color: active ? Colors.white : const Color(0xFFF5F5F5),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? AppColors.sage : const Color(0xFFE0E0E0),
-              width: 1,
-            ),
-            boxShadow: active
-                ? const [BoxShadow(blurRadius: 10, color: Color(0x15000000), offset: Offset(0, 2))]
-                : const [],
+            color: const Color(0xFFF4F4F6),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Row(
             children: [
-              Container(
-                width: 2,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: active ? AppColors.sage : const Color(0xFFBDBDBD),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    color: active ? AppColors.sage : Colors.black87,
-                  ),
-                ),
-              ),
-              if (active) const Icon(Icons.check, size: 16, color: AppColors.sage),
+              _segBtn('Roles',
+                  selected: _tab == _TabId.roles,
+                  onTap: () => setState(() => _tab = _TabId.roles)),
+              _segBtn('Category',
+                  selected: _tab == _TabId.category,
+                  onTap: () => setState(() => _tab = _TabId.category)),
             ],
           ),
         ),
@@ -850,339 +206,537 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 
-  // ===== Right side: render ONLY the active tab/sub-tab =====
-  Widget _buildRightPanels(FilterData data) {
-    if (_current == _TabId.category) {
-      return _buildCategoryPanel(data);
-    }
-
-    // _current == _TabId.roles
-    switch (_currentRolesSub) {
-      case _RolesSub.faculty:
-        return _buildRolesFacultyPanel(data);
-      case _RolesSub.clubs:
-        return _buildRolesClubsPanel(data);
-      case _RolesSub.others:
-        return _buildRolesOthersPanel(data);
-    }
-  }
-
-  // ---- Roles > Faculty only ----
-Widget _buildRolesFacultyPanel(FilterData data) {
-  return ListView(
-    controller: _rightScroll,
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-    children: [
-      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
-      const SizedBox(height: 12),
-      _subHeader('Faculty', Colors.teal, key: _rolesFacultyKey),
-      const SizedBox(height: 10),
-      ...data.faculties.map((f) => _buildFacultyBlock(data, f)).toList(),
-    ],
-  );
-}
-
-// ---- Roles > Clubs only ----
-Widget _buildRolesClubsPanel(FilterData data) {
-  return ListView(
-    controller: _rightScroll,
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-    children: [
-      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
-      const SizedBox(height: 12),
-      _subHeader('Clubs', Colors.indigo, key: _rolesClubsKey),
-      const SizedBox(height: 10),
-      _pillsWithLimit(
-        items: data.clubs,
-        selected: _clubSel,
-        color: Colors.indigo,
-        expanded: _expandClubs,
-        onToggle: (id) => setState(() {
-          _clubSel.contains(id) ? _clubSel.remove(id) : _clubSel.add(id);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.clubs;
-        }),
-        onToggleExpand: () => setState(() => _expandClubs = !_expandClubs),
-      ),
-    ],
-  );
-}
-
-// ---- Roles > Others only ----
-Widget _buildRolesOthersPanel(FilterData data) {
-  return ListView(
-    controller: _rightScroll,
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-    children: [
-      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
-      const SizedBox(height: 12),
-      _subHeader('Others', Colors.brown, key: _rolesOthersKey),
-      const SizedBox(height: 10),
-      _pillsWithLimit(
-        items: data.roles,
-        selected: _rolesSel,
-        color: Colors.brown,
-        expanded: _expandRolesOthers,
-        onToggle: (id) => setState(() {
-          _rolesSel.contains(id) ? _rolesSel.remove(id) : _rolesSel.add(id);
-          _current = _TabId.roles;
-          _currentRolesSub = _RolesSub.others;
-        }),
-        onToggleExpand: () => setState(() => _expandRolesOthers = !_expandRolesOthers),
-      ),
-    ],
-  );
-}
-
-// ---- Category only ----
-Widget _buildCategoryPanel(FilterData data) {
-  return ListView(
-    controller: _rightScroll,
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-    children: [
-      _sectionHeader(key: _categoryTopKey, title: 'Category', color: Colors.orange),
-      const SizedBox(height: 10),
-      _pillsWithLimit(
-        items: data.categories,
-        selected: _categorySel,
-        color: Colors.orange,
-        expanded: _expandCategories,
-        onToggle: (id) => setState(() {
-          _categorySel.contains(id) ? _categorySel.remove(id) : _categorySel.add(id);
-          _current = _TabId.category;
-        }),
-        onToggleExpand: () => setState(() => _expandCategories = !_expandCategories),
-      ),
-    ],
-  );
-}
-
-
-  // Faculty block with optional Departments list
-  Widget _buildFacultyBlock(FilterData data, OptionItem faculty) {
-    final fid = faculty.id;
-    final isSelected = _facultySel.contains(fid);
-    final isOpen = _deptOpenByFaculty[fid] ?? false;
-
-    final facultyPill = Wrap(
-      spacing: 8, runSpacing: 10,
-      children: _buildMultiPills(
-        [faculty],
-        _facultySel,
-        Colors.teal,
-        onToggle: (_) => _toggleFaculty(data, fid),
+  Widget _segBtn(String text,
+      {required bool selected, required VoidCallback onTap}) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                        blurRadius: 10,
+                        color: Color(0x14000000),
+                        offset: Offset(0, 3))
+                  ]
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            text,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.sage : Colors.black87,
+            ),
+          ),
+        ),
       ),
     );
+  }
 
-    Widget deptArea = const SizedBox.shrink();
-    if (isSelected && isOpen) {
-      final depts = data.departmentsByFaculty[fid] ?? const <OptionItem>[];
-
-      if (depts.isEmpty) {
-        deptArea = const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('No departments for this faculty', style: TextStyle(color: Colors.black54)),
-        );
-      } else {
-        const showLimit = 6;
-        final expandedKey = 'deptLimit:$fid';
-        final isExpanded = _deptOpenByFaculty[expandedKey] ?? false;
-        final visible = isExpanded ? depts : depts.take(showLimit).toList();
-
-        deptArea = Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _subHeader('Departments (${faculty.label})', Colors.teal),
-              const SizedBox(height: 8),
-
-              _buildSelectAllPillForFaculty(data, fid),
-
-              const SizedBox(height: 8),
-
-              Wrap(
-                spacing: 8, runSpacing: 10,
-                children: _buildMultiPills(
-                  visible,
-                  _deptSel,
-                  Colors.teal.shade700,
-                  onToggle: (id) => setState(() {
-                    _deptSel.contains(id) ? _deptSel.remove(id) : _deptSel.add(id);
-                    _current = _TabId.roles;
-                    _currentRolesSub = _RolesSub.faculty;
-                  }),
-                ),
-              ),
-              if (depts.length > showLimit) ...[
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _deptOpenByFaculty[expandedKey] = !isExpanded),
-                  child: Text(isExpanded ? 'Show less' : 'Show more'),
-                ),
-              ],
-            ],
-          ),
-        );
-      }
-    }
-
+  // Drop-in replacement: configurable search bar size
+  Widget _searchBar({
+    double height = 40,      // overall height
+    double radius = 60,      // corner radius
+    double fontSize = 15,    // text size
+    EdgeInsets margin = const EdgeInsets.fromLTRB(12, 6, 12, 8),
+  }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [facultyPill, deptArea],
+      padding: margin,
+      child: SizedBox(
+        height: height, // <-- controls the outer height
+        child: TextField(
+          controller: _searchCtl,
+          textAlignVertical: TextAlignVertical.center,     // keep text centered
+          style: TextStyle(fontSize: fontSize),
+          decoration: InputDecoration(
+            hintText: 'Search…',
+            isDense: true,                                  // removes extra vertical space
+            filled: true,
+            fillColor: const Color(0xFFF7F7F7),
+
+            // tune icon box to fit shorter heights
+            prefixIcon: const Icon(Icons.search),
+            prefixIconConstraints: BoxConstraints(
+              minWidth: height,                             // keeps icon box square-ish
+              minHeight: height,
+            ),
+
+            // inner paddings (keep text vertically centered)
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: 14,
+              // simple centering: let SizedBox(height) drive the height
+              vertical: 0,
+            ),
+
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(radius),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _sectionHeader({required Key key, required String title, required Color color}) {
+
+  /* ─────────── Panels ─────────── */
+  Widget _rolesPanel(FilterData data) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+      children: [
+        _roleCard(
+          color: Colors.teal,
+          icon: Icons.school,
+          title: 'Faculty',
+          open: _openFaculty,
+          onToggle: () => setState(() => _openFaculty = !_openFaculty),
+          child: _facultyContent(data),
+        ),
+        _roleCard(
+          color: Colors.indigo,
+          icon: Icons.groups,
+          title: 'Clubs',
+          open: _openClubs,
+          onToggle: () => setState(() => _openClubs = !_openClubs),
+          child: _clubsContent(data),
+        ),
+        _roleCard(
+          color: Colors.brown,
+          icon: Icons.badge,
+          title: 'Others',
+          open: _openOthers,
+          onToggle: () => setState(() => _openOthers = !_openOthers),
+          child: _othersContent(data),
+        ),
+      ],
+    );
+  }
+
+  Widget _categoryPanel(FilterData data) {
+    final items = _filtered(data.categories);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 10,
+          children: items
+              .map((o) => _pill(o, _categorySel.contains(o.id), const Color.fromARGB(255, 64, 80, 107),
+                  onTap: () => setState(() {
+                        _categorySel.contains(o.id)
+                            ? _categorySel.remove(o.id)
+                            : _categorySel.add(o.id);
+                      })))
+              .toList(),
+        ),
+      ],
+    );
+  }
+
+  /* ─────────── Role card ─────────── */
+  Widget _roleCard({
+    required Color color,
+    required IconData icon,
+    required String title,
+    required bool open,
+    required VoidCallback onToggle,
+    required Widget child,
+  }) {
     return Container(
-      key: key,
-      child: Row(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [
+          BoxShadow(
+              blurRadius: 12, color: Color(0x14000000), offset: Offset(0, 4))
+        ],
+        border: Border.all(color: const Color(0xFFEAEAEA)),
+      ),
+      child: Column(
         children: [
-          Container(
-            width: 4, height: 18,
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+          InkWell(
+            onTap: onToggle,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(.12),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, color: color),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child: Text(title,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700))),
+                  Icon(open ? Icons.expand_less : Icons.expand_more,
+                      color: Colors.black54),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
-          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 160),
+            crossFadeState:
+                open ? CrossFadeState.showFirst : CrossFadeState.showSecond,
+            firstChild: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: child,
+            ),
+            secondChild: const SizedBox.shrink(),
+          ),
         ],
       ),
     );
   }
 
-  Widget _subHeader(String title, Color color, {Key? key}) {
-    return Row(
-      key: key,
+  // Faculty content: filter faculties by name OR by matching departments
+  Widget _facultyContent(FilterData data) {
+    // when not searching -> behave as usual
+    if (_query.isEmpty) {
+      final items = data.faculties;
+      return Column(children: items.map((f) => _facultyBlock(data, f)).toList());
+    }
+
+    // when searching -> include faculty if:
+    // - faculty name matches, OR
+    // - any of its departments match
+    final List<OptionItem> result = [];
+    for (final f in data.faculties) {
+      final List<OptionItem> depts = data.departmentsByFaculty[f.id] ?? const <OptionItem>[];
+      final bool facMatch = _matches(f.label);
+      final bool anyDeptMatch = depts.any((d) => _matches(d.label));
+      if (facMatch || anyDeptMatch) {
+        result.add(f);
+      }
+    }
+
+    return Column(children: result.map((f) => _facultyBlock(data, f)).toList());
+  }
+
+// Build one Faculty block; auto-show dept while searching if there are matches.
+Widget _facultyBlock(FilterData data, OptionItem faculty) {
+  final fid = faculty.id;
+  final selected = _facultySel.contains(fid);
+
+  // all depts under this faculty
+  final List<OptionItem> allDepts = data.departmentsByFaculty[fid] ?? const <OptionItem>[];
+  final bool hasDepts = allDepts.isNotEmpty;
+
+  // expanded state (user toggle)
+  final bool openDept = _deptOpenByFaculty[fid] ?? false;
+
+  // during search: check if any dept matches the query
+  final bool anyDeptMatchWhenSearching =
+      _query.isNotEmpty && allDepts.any((d) => _matches(d.label));
+
+  // show dept area:
+  // - if user expanded (openDept), OR
+  // - if searching AND there is at least one matching dept
+  final bool showDeptArea = hasDepts && (openDept || anyDeptMatchWhenSearching);
+
+  return Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF9FAFB),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: const Color(0xFFECECEC)),
+    ),
+    child: Column(
       children: [
-        Container(
-          width: 3, height: 14,
-          decoration: BoxDecoration(color: color.withOpacity(.7), borderRadius: BorderRadius.circular(2)),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          leading: Checkbox(
+            value: selected,
+            onChanged: (_) => setState(() {
+              if (selected) {
+                _facultySel.remove(fid);
+                if (hasDepts) {
+                  final allIds = allDepts.map((e) => e.id);
+                  _deptSel.removeAll(allIds);
+                }
+              } else {
+                _facultySel.add(fid);
+                if (hasDepts) {
+                  final allIds = allDepts.map((e) => e.id);
+                  _deptSel.addAll(allIds);
+                }
+              }
+            }),
+            activeColor: Colors.teal,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          title: Text(
+            faculty.label,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.teal : Colors.black87,
+            ),
+          ),
+          trailing: hasDepts
+              ? IconButton(
+                  icon: Icon(openDept ? Icons.expand_less : Icons.expand_more),
+                  onPressed: () => setState(() => _deptOpenByFaculty[fid] = !openDept),
+                )
+              : const SizedBox.shrink(),
+          // tap row toggles only selection (no auto expand)
+          onTap: () => setState(() {
+            if (selected) {
+              _facultySel.remove(fid);
+              if (hasDepts) {
+                final allIds = allDepts.map((e) => e.id);
+                _deptSel.removeAll(allIds);
+              }
+            } else {
+              _facultySel.add(fid);
+              if (hasDepts) {
+                final allIds = allDepts.map((e) => e.id);
+                _deptSel.addAll(allIds);
+              }
+            }
+          }),
         ),
-        const SizedBox(width: 6),
-        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+
+        if (showDeptArea) _deptList(data, fid),
       ],
+    ),
+  );
+}
+
+// Department list; filters by search query when typing.
+Widget _deptList(FilterData data, String fid) {
+  final allDepts = data.departmentsByFaculty[fid] ?? const <OptionItem>[];
+
+  // filter depts by query (when searching)
+  final List<OptionItem> depts = _query.isEmpty
+      ? allDepts
+      : allDepts.where((d) => _matches(d.label)).toList();
+
+  // if faculty has no depts at all (safety)
+  if (allDepts.isEmpty) {
+    return const SizedBox.shrink();
+  }
+
+  // if searching but no matches
+  if (_query.isNotEmpty && depts.isEmpty) {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text('No departments match your search',
+            style: TextStyle(color: Colors.black54)),
+      ),
     );
   }
 
-  // "Select all" departments for a faculty
-  Widget _buildSelectAllPillForFaculty(FilterData data, String fid) {
-    final allSelected = _areAllDeptsSelectedForFaculty(data, fid);
-    final Color color = Colors.teal;
+  // select-all reflects "all departments under this faculty" (not just filtered)
+  final Set<String> allIds = allDepts.map((e) => e.id).toSet();
+  final bool allSelected = allIds.isNotEmpty && allIds.every(_deptSel.contains);
+
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Select all (hidden only if faculty truly has no depts)
+        InkWell(
+          onTap: () => setState(() {
+            if (allSelected) {
+              _deptSel.removeAll(allIds);
+              _facultySel.remove(fid); // keep in sync
+            } else {
+              _deptSel.addAll(allIds);
+              _facultySel.add(fid);    // keep in sync
+            }
+          }),
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: allSelected ? Colors.teal.withOpacity(.8) : const Color(0xFFF0F0F0),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              allSelected ? 'Unselect all' : 'Select all',
+              style: TextStyle(color: allSelected ? Colors.white : Colors.black87),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        // show (filtered) department pills
+        Wrap(
+          spacing: 8, runSpacing: 10,
+          children: depts.map((o) => _pill(
+            o,
+            _deptSel.contains(o.id),
+            Colors.teal.shade700,
+            onTap: () => setState(() {
+              // toggle one dept
+              if (_deptSel.contains(o.id)) {
+                _deptSel.remove(o.id);
+              } else {
+                _deptSel.add(o.id);
+              }
+
+              // auto-sync faculty checkbox when all depts selected / not all
+              final bool nowAllSelected =
+                  allIds.isNotEmpty && allIds.every(_deptSel.contains);
+              if (nowAllSelected) {
+                _facultySel.add(fid);
+              } else {
+                _facultySel.remove(fid);
+              }
+            }),
+          )).toList(),
+        ),
+      ],
+    ),
+  );
+}
+
+
+  /* ─────────── Clubs + Others ─────────── */
+  Widget _clubsContent(FilterData data) {
+    final items = _filtered(data.clubs);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 10,
+      children: items
+          .map((o) => _pill(o, _clubSel.contains(o.id), Colors.indigo,
+              onTap: () => setState(() {
+                    _clubSel.contains(o.id)
+                        ? _clubSel.remove(o.id)
+                        : _clubSel.add(o.id);
+                  })))
+          .toList(),
+    );
+  }
+
+  Widget _othersContent(FilterData data) {
+    final items = _filtered(data.roles);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 10,
+      children: items
+          .map((o) => _pill(o, _rolesSel.contains(o.id), Colors.brown,
+              onTap: () => setState(() {
+                    _rolesSel.contains(o.id)
+                        ? _rolesSel.remove(o.id)
+                        : _rolesSel.add(o.id);
+                  })))
+          .toList(),
+    );
+  }
+
+  /* ─────────── Pill (chip) ─────────── */
+  Widget _pill(OptionItem o, bool selected, Color color,
+      {required VoidCallback onTap}) {
     return InkWell(
-      onTap: () => _toggleSelectAllDeptsForFaculty(data, fid),
+      onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: allSelected ? color.withOpacity(.08) : const Color(0xFFF0F0F0),
+          color: selected ? color : const Color(0xFFF0F0F0),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: allSelected ? color : Colors.transparent, width: 1.2),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (allSelected) Icon(Icons.check, size: 14, color: color),
-          if (allSelected) const SizedBox(width: 6),
-          const Text('Select all', style: TextStyle(fontWeight: FontWeight.w500)),
-        ]),
+        child: Text(
+          o.label,
+          style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.white : Colors.black87),
+        ),
       ),
     );
   }
 
-  Widget _pillsWithLimit({
-    required List<OptionItem> items,
-    required Set<String> selected,
-    required Color color,
-    required bool expanded,
-    required void Function(String id) onToggle,
-    required VoidCallback onToggleExpand,
-  }) {
-    final showItems = expanded ? items : items.take(_showLimit).toList();
-    final pills = _buildMultiPills(showItems, selected, color, onToggle: onToggle);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (pills.isEmpty)
-          const Text('No items', style: TextStyle(color: Colors.black54))
-        else
-          Wrap(spacing: 8, runSpacing: 10, children: pills),
-        if (items.length > _showLimit && !expanded) ...[
-          const SizedBox(height: 8),
-          TextButton(onPressed: onToggleExpand, child: const Text('Show more')),
-        ],
-      ],
-    );
+  // helper: case-insensitive contains
+  bool _matches(String s) {
+    if (_query.isEmpty) return true;
+    return s.toLowerCase().contains(_query.toLowerCase());
   }
 
-  List<Widget> _buildMultiPills(
-    List<OptionItem> options,
-    Set<String> selected,
-    Color color, {
-    required void Function(String id) onToggle,
-  }) {
-    return options.map((o) {
-      final sel = selected.contains(o.id);
-      return InkWell(
-        onTap: () => onToggle(o.id),
-        borderRadius: BorderRadius.circular(999),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: sel ? color.withOpacity(.08) : const Color(0xFFF0F0F0),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: sel ? color : Colors.transparent, width: 1.2),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (sel) Icon(Icons.check, size: 14, color: color),
-            if (sel) const SizedBox(width: 6),
-            Text(
-              o.label,
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: sel ? color : Colors.black87,
-              ),
+  /* ─────────── Helpers ─────────── */
+  List<OptionItem> _filtered(List<OptionItem> xs) {
+    if (_query.isEmpty) return xs;
+    final q = _query.toLowerCase();
+    return xs.where((e) => e.label.toLowerCase().contains(q)).toList();
+  }
+
+  /* ─────────── Bottom Buttons ─────────── */
+  Widget _bottomButtons() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => setState(() {
+                _facultySel.clear();
+                _clubSel.clear();
+                _categorySel.clear();
+                _deptSel.clear();
+                _rolesSel.clear();
+              }),
+              style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.sage,              // text/icon color
+              side: const BorderSide(color: AppColors.sage),// border color
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
             ),
-          ]),
-        ),
-      );
-    }).toList();
-  }
-
-  // ---- Helpers for departments per faculty ----
-  Set<String> _deptIdsForFaculty(FilterData data, String fid) {
-    return (data.departmentsByFaculty[fid] ?? const <OptionItem>[]).map((e) => e.id).toSet();
-  }
-
-  bool _areAllDeptsSelectedForFaculty(FilterData data, String fid) {
-    final all = _deptIdsForFaculty(data, fid);
-    if (all.isEmpty) return false;
-    return all.every(_deptSel.contains);
-  }
-
-  void _toggleSelectAllDeptsForFaculty(FilterData data, String fid) {
-    final all = _deptIdsForFaculty(data, fid);
-    if (all.isEmpty) return;
-    final allSelected = _areAllDeptsSelectedForFaculty(data, fid);
-    setState(() {
-      if (allSelected) {
-        _deptSel.removeAll(all);
-      } else {
-        _deptSel.addAll(all);
-      }
-      _current = _TabId.roles;
-      _currentRolesSub = _RolesSub.faculty;
-    });
+              child: const Text('Clear'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pop(
+                  FilterSheetResult(
+                    facultyIds: _facultySel,
+                    clubIds: _clubSel,
+                    categoryIds: _categorySel,
+                    departmentIds: _deptSel,
+                    rolesIds: _rolesSel,
+                  ),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.sage, // filled color
+              foregroundColor: Colors.white,        // text/icon color
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
+              elevation: 2, // slight lift
+            ),
+              child: const Text('Apply'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
-/// ---------- Mock API loader (replace with real API) ----------
+/* ─────────── Mock data for demo ─────────── */
 Future<FilterData> mockLoadFilters() async {
-  await Future.delayed(const Duration(milliseconds: 300));
-
+  await Future.delayed(const Duration(milliseconds: 250));
   final faculties = const [
     OptionItem('eng', 'Engineering'),
     OptionItem('sci', 'Science'),
@@ -1190,7 +744,6 @@ Future<FilterData> mockLoadFilters() async {
     OptionItem('arch', 'Architecture'),
     OptionItem('bus', 'Business Administration'),
   ];
-
   final departments = <String, List<OptionItem>>{
     'eng': [
       OptionItem('eng.comp', 'Computer Engineering'),
@@ -1204,7 +757,6 @@ Future<FilterData> mockLoadFilters() async {
       OptionItem('sci.chem', 'Chemistry'),
     ],
   };
-
   final clubs = const [
     OptionItem('music', 'Music Club'),
     OptionItem('film', 'Film Club'),
@@ -1212,7 +764,6 @@ Future<FilterData> mockLoadFilters() async {
     OptionItem('vol', 'Volunteer Club'),
     OptionItem('sport', 'Sports Club'),
   ];
-
   final categories = const [
     OptionItem('market', 'Marketplace'),
     OptionItem('study', 'Study / Tutoring'),
@@ -1220,7 +771,6 @@ Future<FilterData> mockLoadFilters() async {
     OptionItem('life', 'Lifestyle'),
     OptionItem('job', 'Jobs / Internships'),
   ];
-
   final rolesOthers = const [
     OptionItem('student', 'Student'),
     OptionItem('teacher', 'Teacher'),
@@ -1234,31 +784,4 @@ Future<FilterData> mockLoadFilters() async {
     roles: rolesOthers,
     departmentsByFaculty: departments,
   );
-}
-
-/// ---------- Demo Scaffold (optional) ----------
-/// ใช้ทดสอบในแอป: Navigator.of(context).push(...)
-class FilterDemoPage extends StatelessWidget {
-  const FilterDemoPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Filter Demo')),
-      body: Center(
-        child: ElevatedButton(
-          child: const Text('Open Filter BottomSheet'),
-          onPressed: () async {
-            final result = await showModalBottomSheet<FilterSheetResult>(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (ctx) => FilterBottomSheet(loadFilters: mockLoadFilters),
-            );
-            debugPrint('Result: $result');
-          },
-        ),
-      ),
-    );
-  }
 }
