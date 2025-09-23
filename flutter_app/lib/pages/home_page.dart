@@ -327,7 +327,6 @@ class _HomePageState extends State<HomePage> {
     'username': 'career_center',
     'category': 'job',
     'message': 'รับสมัคร TA วิชา Programming Lab ชม.ละ 120 มีใบประกาศนียบัตร',
-    // วิดีโอ (ใช้ asset ภายในโปรเจกต์)
     'video': 'assets/mock/ta_recruit.mp4',
     'like_count': 19,
     'comment': 7,
@@ -439,7 +438,6 @@ class _HomePageState extends State<HomePage> {
                       ),
                     );
                     if (result != null) {
-                      // TODO: map result -> _chipIds/_categoryId/_roleId แล้ว:
                       _loadFirstPage();
                     }
                   },

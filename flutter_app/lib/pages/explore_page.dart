@@ -266,14 +266,14 @@ class _ExplorePageState extends State<ExplorePage> {
             Text(
               'Trending',
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 30,
                 fontWeight: FontWeight.w800,
                 color: color,
                 letterSpacing: .3,
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.trending_up_rounded, size: 18, color: color),
+            Icon(Icons.trending_up_rounded, size: 25, color: color),
           ],
         ),
       ),
