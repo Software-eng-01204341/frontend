@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
-import 'explore_page.dart';
-import 'add_post_page.dart';
+import 'explore/explore_page.dart';
+import 'post/add_post_public_page.dart';
 import 'events_page.dart';
-import 'explore_tab_shell.dart';
+import 'explore/explore_tab_shell.dart';
 
 class AppShell extends StatefulWidget {
   final int initialIndex;
@@ -30,7 +30,7 @@ class _AppShellState extends State<AppShell> {
       case 1:
         return ExploreTabShell(navKey: _exploreNavKey);
       case 2:
-        return const AddPostPage();
+        return const AddPostPublicPage();
       case 3:
         return EventsPage(); // ไม่ใส่ const ถ้าหน้านี้มี state/fetch
       default:

@@ -3,17 +3,16 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import '../components/search_bar.dart';       // SearchBarField
-import '../components/post_card.dart';        // PostCard ของคุณ
-import '../models/post.dart' as models;
+import '../../components/search_bar.dart';       // SearchBarField
+import '../../components/post_card.dart';        // PostCard ของคุณ
+import '../../models/post.dart' as models;
 
 
-import '../components/filter_pill.dart';
-import 'filter_sheet.dart';
-import 'post_page.dart';
+import '../../components/filter_pill.dart';
+import '../filter_sheet.dart';
+import '../post_page.dart';
 
-import '../components/header_section_explore.dart';
-import '../pages/profile/profile_page.dart';
+import '../../components/header_section_hashtag.dart';
 
 class HashtagFeedPage extends StatefulWidget {
   static const routeName = '/hashtag';
@@ -147,10 +146,10 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(140), // สูงขึ้นให้พอดี HeaderSection
-        child: HeaderSectionExplore(
-           onAvatarTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ProfilePage()),
+        child: HeaderSection(
+          onAvatarTap: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('เปิดโปรไฟล์')),
             );
           },
         ),

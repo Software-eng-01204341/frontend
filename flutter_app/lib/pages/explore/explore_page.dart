@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import '../components/header_section_explore.dart';
+import '../../components/header_section_explore.dart';
 import 'hashtag_feed_page.dart';
-import 'searching_page.dart'; 
-import 'profile/profile_page.dart';
+import '../searching_page.dart'; 
+import '../profile/profile_page.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -266,14 +266,14 @@ class _ExplorePageState extends State<ExplorePage> {
             Text(
               'Trending',
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 30,
                 fontWeight: FontWeight.w800,
                 color: color,
                 letterSpacing: .3,
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.trending_up_rounded, size: 18, color: color),
+            Icon(Icons.trending_up_rounded, size: 25, color: color),
           ],
         ),
       ),
