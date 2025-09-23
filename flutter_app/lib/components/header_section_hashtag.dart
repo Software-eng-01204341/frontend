@@ -27,19 +27,6 @@ class HeaderSection extends StatelessWidget {
               ),
             ),
 
-            Expanded(
-              child: Center(
-                child: Text(
-                  'Trending',  // <-- ข้อความที่คุณอยากแสดง
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.deepGreen,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
 
             // KU/COM Logo
             Image.asset(

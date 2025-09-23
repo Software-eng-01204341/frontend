@@ -92,6 +92,11 @@ class FilterSheetResult {
       rolesIds: rolesIds ?? this.rolesIds,
     );
   }
+
+  @override
+  String toString() {
+    return 'FilterSheetResult(faculty=$facultyIds, dept=$departmentIds, clubs=$clubIds, cat=$categoryIds, roles=$rolesIds)';
+  }
 }
 
 /// Left menu: ONLY 2 top-level tabs
@@ -140,9 +145,6 @@ class FilterBottomSheet extends StatefulWidget {
 class _FilterBottomSheetState extends State<FilterBottomSheet> {
   _TabId _current = _TabId.roles; // default
   _RolesSub _currentRolesSub = _RolesSub.faculty;
-  bool _rolesExpanded = true;
- 
-
 
   // selections
   late Set<String> _facultySel;
@@ -314,7 +316,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
               filled: true,
               fillColor: const Color(0xFFF5F5F5),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(30),
+                borderRadius: BorderRadius.circular(60),
                 borderSide: BorderSide.none,
               ),
               suffixIcon: (_globalQuery.isNotEmpty)
@@ -517,7 +519,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
 
   void _openOnlyFaculty(String fid) {
     for (final key in _deptOpenByFaculty.keys) {
-      _deptOpenByFaculty[key] = key == fid;
+      _deptOpenByFaculty[key] = (key == fid);
     }
   }
 
@@ -601,7 +603,8 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             Expanded(
               child: Row(
                 children: [
-                  SizedBox(width: 140, child: left),
+                  // << ย่อคอลัมน์ซ้ายจาก 140 -> 112 >>
+                  SizedBox(width: 112, child: left),
                   const VerticalDivider(width: 1),
                   Expanded(child: right),
                 ],
@@ -622,7 +625,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                         foregroundColor: AppColors.deepGreen,
                         side: const BorderSide(color: AppColors.sage),
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
                       ),
                       child: const Text('Clear'),
                     ),
@@ -635,7 +638,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                         backgroundColor: AppColors.sage,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
                       ),
                       child: const Text('Apply'),
                     ),
@@ -649,166 +652,151 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 
-// ===== Left menu (Roles box has triangle inside, after the word "Roles") =====
-Widget _buildLeftMenu() {
-  final bool isRolesActive = (_globalQuery.isEmpty && _current == _TabId.roles);
-  final bool isCategoryActive = (_globalQuery.isEmpty && _current == _TabId.category);
+  // ===== Left menu (Roles box has NO dropdown now) =====
+  Widget _buildLeftMenu() {
+    final bool isRolesActive = (_globalQuery.isEmpty && _current == _TabId.roles);
+    final bool isCategoryActive = (_globalQuery.isEmpty && _current == _TabId.category);
 
-  return ListView(
-    padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
-    children: [
-      // ===== Box: Roles =====
-      Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        child: InkWell(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
+      children: [
+        // ===== Box: Roles (no dropdown) =====
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            onTap: () {
+              if (_globalQuery.isNotEmpty) return;
+              _scrollTo(_rolesTopKey);
+              setState(() {
+                _current = _TabId.roles;
+              });
+            },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
+              decoration: BoxDecoration(
+                color: isRolesActive ? Colors.white : const Color(0xFFF5F5F5),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isRolesActive ? AppColors.sage : const Color(0xFFE0E0E0),
+                  width: 1.0,
+                ),
+                boxShadow: isRolesActive
+                    ? const [BoxShadow(
+                        blurRadius: 10,
+                        color: Color(0x15000000),
+                        offset: Offset(0, 2),
+                      )]
+                    : const [],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 2,
+                    height: 14, // เตี้ยลง
+                    decoration: BoxDecoration(
+                      color: isRolesActive ? AppColors.sage : const Color(0xFFBDBDBD),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Roles',
+                    style: TextStyle(
+                      fontSize: 13, // เล็กลง
+                      fontWeight: isRolesActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isRolesActive ? AppColors.sage : Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // sub menu under Roles — always shown when current tab is Roles
+        if (_current == _TabId.roles) ...[
+          const SizedBox(height: 10),
+          _rolesSubButton(
+            title: 'Faculty',
+            active: _currentRolesSub == _RolesSub.faculty,
+            onTap: () {
+              if (_globalQuery.isNotEmpty) return;
+              _scrollTo(_rolesFacultyKey);
+              setState(() => _currentRolesSub = _RolesSub.faculty);
+            },
+          ),
+          _rolesSubButton(
+            title: 'Clubs',
+            active: _currentRolesSub == _RolesSub.clubs,
+            onTap: () {
+              if (_globalQuery.isNotEmpty) return;
+              _scrollTo(_rolesClubsKey);
+              setState(() => _currentRolesSub = _RolesSub.clubs);
+            },
+          ),
+          _rolesSubButton(
+            title: 'Others',
+            active: _currentRolesSub == _RolesSub.others,
+            onTap: () {
+              if (_globalQuery.isNotEmpty) return;
+              _scrollTo(_rolesOthersKey);
+              setState(() => _currentRolesSub = _RolesSub.others);
+            },
+          ),
+        ],
+
+        const SizedBox(height: 16),
+
+        // ===== Box: Category (unchanged logic; smaller size) =====
+        InkWell(
           onTap: () {
             if (_globalQuery.isNotEmpty) return;
-            _scrollTo(_rolesTopKey);
+            _scrollTo(_categoryTopKey);
             setState(() {
-              _current = _TabId.roles;
+              _current = _TabId.category;
+              // (no dropdown to collapse)
             });
           },
           borderRadius: BorderRadius.circular(10),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
             decoration: BoxDecoration(
-              color: isRolesActive ? Colors.white : const Color(0xFFF5F5F5),
+              color: isCategoryActive ? Colors.white : const Color(0xFFF5F5F5),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isRolesActive ? AppColors.sage : const Color(0xFFE0E0E0),
-                width: 1.2,
+                color: isCategoryActive ? AppColors.sage : const Color(0xFFE0E0E0),
+                width: 1.0,
               ),
-              boxShadow: isRolesActive
-                  ? const [BoxShadow(
-                      blurRadius: 10,
-                      color: Color(0x15000000),
-                      offset: Offset(0, 2),
-                    )]
+              boxShadow: isCategoryActive
+                  ? const [BoxShadow(blurRadius: 10, color: Color(0x15000000), offset: Offset(0, 2))]
                   : const [],
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // label
-                Row(
-                  children: [
-                    Container(
-                      width: 3,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: isRolesActive ? AppColors.sage : const Color(0xFFBDBDBD),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Roles',
-                      style: TextStyle(
-                        fontWeight: isRolesActive ? FontWeight.w700 : FontWeight.w500,
-                        color: isRolesActive ? AppColors.sage : Colors.black87,
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 2, height: 14,
+                  decoration: BoxDecoration(
+                    color: isCategoryActive ? AppColors.sage : const Color(0xFFBDBDBD),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-                // triangle on the right
-                GestureDetector(
-                  onTap: () {
-                    setState(() => _rolesExpanded = !_rolesExpanded);
-                  },
-                  child: Icon(
-                    _rolesExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
-                    size: 20,
-                    color: isRolesActive ? AppColors.sage : Colors.black54,
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Category',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.black87),
                   ),
                 ),
               ],
             ),
           ),
         ),
-      ),
-
-      // sub menu under Roles (Faculty / Clubs / Others) — only when expanded and current tab is Roles
-      if (_current == _TabId.roles && _rolesExpanded) ...[
-        const SizedBox(height: 10),
-        _rolesSubButton(
-          title: 'Faculty',
-          active: _currentRolesSub == _RolesSub.faculty,
-          onTap: () {
-            if (_globalQuery.isNotEmpty) return;
-            _scrollTo(_rolesFacultyKey);
-            setState(() => _currentRolesSub = _RolesSub.faculty);
-          },
-        ),
-        _rolesSubButton(
-          title: 'Clubs',
-          active: _currentRolesSub == _RolesSub.clubs,
-          onTap: () {
-            if (_globalQuery.isNotEmpty) return;
-            _scrollTo(_rolesClubsKey);
-            setState(() => _currentRolesSub = _RolesSub.clubs);
-          },
-        ),
-        _rolesSubButton(
-          title: 'Others',
-          active: _currentRolesSub == _RolesSub.others,
-          onTap: () {
-            if (_globalQuery.isNotEmpty) return;
-            _scrollTo(_rolesOthersKey);
-            setState(() => _currentRolesSub = _RolesSub.others);
-          },
-        ),
       ],
+    );
+  }
 
-      const SizedBox(height: 16),
-
-      // ===== Box: Category (unchanged) =====
-      InkWell(
-        onTap: () {
-          if (_globalQuery.isNotEmpty) return;
-          _scrollTo(_categoryTopKey);
-          setState(() {
-            _current = _TabId.category;
-            _rolesExpanded = false; // common UX: collapse Roles when switching tab
-          });
-        },
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          decoration: BoxDecoration(
-            color: isCategoryActive ? Colors.white : const Color(0xFFF5F5F5),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isCategoryActive ? AppColors.sage : const Color(0xFFE0E0E0),
-              width: 1.2,
-            ),
-            boxShadow: isCategoryActive
-                ? const [BoxShadow(blurRadius: 10, color: Color(0x15000000), offset: Offset(0, 2))]
-                : const [],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 3, height: 18,
-                decoration: BoxDecoration(
-                  color: isCategoryActive ? AppColors.sage : const Color(0xFFBDBDBD),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text('Category',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black87)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
-
-  // Square full-width button for Roles sub items
+  // Square full-width button for Roles sub items (smaller)
   Widget _rolesSubButton({
     required String title,
     required bool active,
@@ -821,13 +809,13 @@ Widget _buildLeftMenu() {
         borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), // เล็กลง
           decoration: BoxDecoration(
             color: active ? Colors.white : const Color(0xFFF5F5F5),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: active ? AppColors.sage : const Color(0xFFE0E0E0),
-              width: active ? 1.2 : 1,
+              width: 1,
             ),
             boxShadow: active
                 ? const [BoxShadow(blurRadius: 10, color: Color(0x15000000), offset: Offset(0, 2))]
@@ -836,18 +824,19 @@ Widget _buildLeftMenu() {
           child: Row(
             children: [
               Container(
-                width: 3,
-                height: 18,
+                width: 2,
+                height: 14,
                 decoration: BoxDecoration(
                   color: active ? AppColors.sage : const Color(0xFFBDBDBD),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
                   style: TextStyle(
+                    fontSize: 13,
                     fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                     color: active ? AppColors.sage : Colors.black87,
                   ),
@@ -861,71 +850,113 @@ Widget _buildLeftMenu() {
     );
   }
 
-  // ===== Right side: 2 big sections =====
+  // ===== Right side: render ONLY the active tab/sub-tab =====
   Widget _buildRightPanels(FilterData data) {
-    return ListView(
-      controller: _rightScroll,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
-      children: [
-        // ---- ROLES (Faculty + Clubs + Others) ----
-        _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
+    if (_current == _TabId.category) {
+      return _buildCategoryPanel(data);
+    }
 
-        const SizedBox(height: 12),
-        _subHeader('Faculty', Colors.teal, key: _rolesFacultyKey),
-        const SizedBox(height: 10),
-        ...data.faculties.map((f) => _buildFacultyBlock(data, f)).toList(),
-
-        const SizedBox(height: 18),
-        _subHeader('Clubs', Colors.indigo, key: _rolesClubsKey),
-        const SizedBox(height: 10),
-        _pillsWithLimit(
-          items: data.clubs,
-          selected: _clubSel,
-          color: Colors.indigo,
-          expanded: _expandClubs,
-          onToggle: (id) => setState(() {
-            _clubSel.contains(id) ? _clubSel.remove(id) : _clubSel.add(id);
-            _current = _TabId.roles;
-            _currentRolesSub = _RolesSub.clubs;
-          }),
-          onToggleExpand: () => setState(() => _expandClubs = !_expandClubs),
-        ),
-
-        const SizedBox(height: 18),
-        _subHeader('Others', Colors.brown, key: _rolesOthersKey),
-        const SizedBox(height: 10),
-        _pillsWithLimit(
-          items: data.roles,
-          selected: _rolesSel,
-          color: Colors.brown,
-          expanded: _expandRolesOthers,
-          onToggle: (id) => setState(() {
-            _rolesSel.contains(id) ? _rolesSel.remove(id) : _rolesSel.add(id);
-            _current = _TabId.roles;
-            _currentRolesSub = _RolesSub.others;
-          }),
-          onToggleExpand: () => setState(() => _expandRolesOthers = !_expandRolesOthers),
-        ),
-
-        const SizedBox(height: 28),
-
-        // ---- CATEGORY ----
-        _sectionHeader(key: _categoryTopKey, title: 'Category', color: Colors.orange),
-        const SizedBox(height: 10),
-        _pillsWithLimit(
-          items: data.categories,
-          selected: _categorySel,
-          color: Colors.orange,
-          expanded: _expandCategories,
-          onToggle: (id) => setState(() {
-            _categorySel.contains(id) ? _categorySel.remove(id) : _categorySel.add(id);
-            _current = _TabId.category;
-          }),
-          onToggleExpand: () => setState(() => _expandCategories = !_expandCategories),
-        ),
-      ],
-    );
+    // _current == _TabId.roles
+    switch (_currentRolesSub) {
+      case _RolesSub.faculty:
+        return _buildRolesFacultyPanel(data);
+      case _RolesSub.clubs:
+        return _buildRolesClubsPanel(data);
+      case _RolesSub.others:
+        return _buildRolesOthersPanel(data);
+    }
   }
+
+  // ---- Roles > Faculty only ----
+Widget _buildRolesFacultyPanel(FilterData data) {
+  return ListView(
+    controller: _rightScroll,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+    children: [
+      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
+      const SizedBox(height: 12),
+      _subHeader('Faculty', Colors.teal, key: _rolesFacultyKey),
+      const SizedBox(height: 10),
+      ...data.faculties.map((f) => _buildFacultyBlock(data, f)).toList(),
+    ],
+  );
+}
+
+// ---- Roles > Clubs only ----
+Widget _buildRolesClubsPanel(FilterData data) {
+  return ListView(
+    controller: _rightScroll,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+    children: [
+      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
+      const SizedBox(height: 12),
+      _subHeader('Clubs', Colors.indigo, key: _rolesClubsKey),
+      const SizedBox(height: 10),
+      _pillsWithLimit(
+        items: data.clubs,
+        selected: _clubSel,
+        color: Colors.indigo,
+        expanded: _expandClubs,
+        onToggle: (id) => setState(() {
+          _clubSel.contains(id) ? _clubSel.remove(id) : _clubSel.add(id);
+          _current = _TabId.roles;
+          _currentRolesSub = _RolesSub.clubs;
+        }),
+        onToggleExpand: () => setState(() => _expandClubs = !_expandClubs),
+      ),
+    ],
+  );
+}
+
+// ---- Roles > Others only ----
+Widget _buildRolesOthersPanel(FilterData data) {
+  return ListView(
+    controller: _rightScroll,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+    children: [
+      _sectionHeader(key: _rolesTopKey, title: 'Roles', color: Colors.brown),
+      const SizedBox(height: 12),
+      _subHeader('Others', Colors.brown, key: _rolesOthersKey),
+      const SizedBox(height: 10),
+      _pillsWithLimit(
+        items: data.roles,
+        selected: _rolesSel,
+        color: Colors.brown,
+        expanded: _expandRolesOthers,
+        onToggle: (id) => setState(() {
+          _rolesSel.contains(id) ? _rolesSel.remove(id) : _rolesSel.add(id);
+          _current = _TabId.roles;
+          _currentRolesSub = _RolesSub.others;
+        }),
+        onToggleExpand: () => setState(() => _expandRolesOthers = !_expandRolesOthers),
+      ),
+    ],
+  );
+}
+
+// ---- Category only ----
+Widget _buildCategoryPanel(FilterData data) {
+  return ListView(
+    controller: _rightScroll,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+    children: [
+      _sectionHeader(key: _categoryTopKey, title: 'Category', color: Colors.orange),
+      const SizedBox(height: 10),
+      _pillsWithLimit(
+        items: data.categories,
+        selected: _categorySel,
+        color: Colors.orange,
+        expanded: _expandCategories,
+        onToggle: (id) => setState(() {
+          _categorySel.contains(id) ? _categorySel.remove(id) : _categorySel.add(id);
+          _current = _TabId.category;
+        }),
+        onToggleExpand: () => setState(() => _expandCategories = !_expandCategories),
+      ),
+    ],
+  );
+}
+
 
   // Faculty block with optional Departments list
   Widget _buildFacultyBlock(FilterData data, OptionItem faculty) {

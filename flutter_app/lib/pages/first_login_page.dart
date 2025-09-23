@@ -119,13 +119,13 @@ class _LoginPageState extends State<LoginPage> {
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
                        child: _loading
-    ? const SizedBox(
-        height: 22, width: 22,
-        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-      )
-    : const Text('KU ALL-Login', style: TextStyle(fontSize: 18, color: Colors.white)),
-                      ),
-                    ),
+                    ? const SizedBox(
+                        height: 22, width: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('KU ALL-Login', style: TextStyle(fontSize: 18, color: Colors.white)),
+                            ),
+                           ),
 
                     const SizedBox(height: 10),
 
@@ -156,11 +156,4 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
-}
-
-void main() {
-  runApp(const MaterialApp(
-    home: LoginPage(),
-    debugShowCheckedModeBanner: false,
-  ));
 }
