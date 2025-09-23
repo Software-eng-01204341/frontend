@@ -3,10 +3,10 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
-import '../components/bottom_nav.dart';
-import 'app_shell.dart';
+import '../../components/bottom_nav.dart';
+import '../app_shell.dart';
 import 'personal_info.dart';
-import 'home_page.dart';
+import '../home_page.dart';
 import 'change_username_page.dart';
 
 /// ------------------------------
@@ -258,16 +258,14 @@ class _ProfilePageState extends State<ProfilePage> {
         iconTheme: const IconThemeData(color: Colors.black),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (Navigator.canPop(context)) {
-              Navigator.pop(context); // กลับไป route เดิมที่อยู่ใต้ AppShell
-            } else {
-              // เผื่อกรณีเปิดมาจาก deep link หรือไม่มีอะไรให้ pop
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => AppShell(initialIndex: 0)),
-              );
-            }
+          onPressed: () async {
+            // 1) ลอง pop ใน navigator ปัจจุบันก่อน
+            if (await Navigator.of(context).maybePop()) return;
+
+            // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
+            await Navigator.of(context, rootNavigator: true).maybePop();
+            // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
+            // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
           },
         ),
       ),
@@ -412,16 +410,6 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
           );
         },
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'home_page.dart';
-import 'explore_page.dart';
-import 'events_page.dart';
+import '../home_page.dart';
+import '../explore_page.dart';
+import '../events_page.dart';
 import 'personal_info.dart';
 import 'role_page.dart';
-import '../components/bottom_nav.dart';
+import '../../components/bottom_nav.dart';
 
 class ClubPage extends StatefulWidget {
   const ClubPage({super.key});
@@ -133,12 +133,15 @@ class _ClubPageState extends State<ClubPage> {
                     Row(
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const RolePage()),
-                            );
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: () async {
+                            // 1) ลอง pop ใน navigator ปัจจุบันก่อน
+                            if (await Navigator.of(context).maybePop()) return;
+
+                            // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
+                            await Navigator.of(context, rootNavigator: true).maybePop();
+                            // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
+                            // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
                           },
                         ),
                         const Expanded(
@@ -226,16 +229,6 @@ class _ClubPageState extends State<ClubPage> {
             },
           ),
         ),
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

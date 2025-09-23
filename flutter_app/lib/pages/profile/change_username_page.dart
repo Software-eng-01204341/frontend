@@ -1,98 +1,107 @@
 import 'package:flutter/material.dart';
-import 'home_page.dart';
-import 'explore_page.dart';
-import 'events_page.dart';
+import '../home_page.dart';
+import '../explore_page.dart';
+import '../events_page.dart';
 import 'personal_info.dart';
-import '../components/bottom_nav.dart';
+import 'profile_page.dart';
+import '../../components/bottom_nav.dart';
 
-class PhonePage extends StatefulWidget {
-  const PhonePage({super.key});
+class ChangeUsernamePage extends StatefulWidget {
+  const ChangeUsernamePage({super.key});
 
   static const _brandGreen = Color(0xFF556B2F);
   static const _mintBg = Color(0xFFE6F0E6);
 
   @override
-  State<PhonePage> createState() => _PhonePageState();
+  State<ChangeUsernamePage> createState() => _ChangeUsernamePageState();
 }
 
 /// ------------------------------
-/// Mock API Models & Service
+/// Mock API models & service
 /// ------------------------------
-class MiniProfile {
-  final String name;
-  final String email;
+class HeaderProfile {
   final String avatarUrl;
-  final String phone;
-  const MiniProfile({
+  final String name; // display name
+  final String email;
+  final String username; // current username handle
+  const HeaderProfile({
+    required this.avatarUrl,
     required this.name,
     required this.email,
-    required this.avatarUrl,
-    required this.phone,
+    required this.username,
   });
 }
 
-class PhoneScreenData {
-  final MiniProfile profile;
-  const PhoneScreenData({required this.profile});
-}
+class ChangeUsernameApi {
+  static String _username = 'dek_tumtim';
+  static const String _avatar =
+      'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop';
+  static const String _name = 'Dekyingtumtim NaUniCom';
+  static const String _email = 'tumtim@ku.th';
 
-class PhoneApi {
-  static String _phone = '+66 88-888-8888';
-  static const _avatar = 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop';
-  static const _name = 'Dekyingtumtim naunicom';
-  static const _email = 'Tumtim@ku.th';
-
-  /// จำลองโหลดข้อมูลจาก API
-  static Future<PhoneScreenData> fetchPhoneScreenData() async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    return PhoneScreenData(
-      profile: MiniProfile(
-        name: _name,
-        email: _email,
-        avatarUrl: _avatar,
-        phone: _phone,
-      ),
+  static Future<HeaderProfile> fetchHeader() async {
+    await Future.delayed(const Duration(milliseconds: 500));
+    return HeaderProfile(
+      avatarUrl: _avatar,
+      name: _name,
+      email: _email,
+      username: _username,
     );
   }
 
-  /// จำลองอัปเดตเบอร์โทรในระบบ (คืนค่า true ถ้าสำเร็จ)
-  static Future<bool> updatePhone(String newPhone) async {
+  /// mock update: validate and then set username
+  static Future<bool> updateUsername(String newUsername) async {
     await Future.delayed(const Duration(milliseconds: 700));
-    // ตัวอย่าง validation ขั้นต่ำ (mock): ต้องยาว >= 8 และมีตัวเลขอย่างน้อย 6 ตัว
-    final digits = newPhone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 6) return false;
-    _phone = newPhone.trim();
+    final u = newUsername.trim();
+    // very simple validation: 3-20 chars, letters/numbers/underscore only
+    final isValid = RegExp(r'^[a-zA-Z0-9_]{3,20}$').hasMatch(u);
+    if (!isValid) return false;
+    _username = u;
     return true;
   }
 }
 
-class _PhonePageState extends State<PhonePage> {
+class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
   final TextEditingController _controller = TextEditingController();
   int _selectedIndex = -1;
-
-  late Future<PhoneScreenData> _future = PhoneApi.fetchPhoneScreenData();
   bool _submitting = false;
 
-  void _goBackToProfile() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const PersonalInfoPage()),
-    );
+  late Future<HeaderProfile> _future = ChangeUsernameApi.fetchHeader();
+
+  // แทนที่ของเดิมทั้งหมด
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus(); // ปิดคีย์บอร์ดเผื่อกำลังพิมพ์อยู่
+
+    // 1) ลอง pop ในสแต็กปัจจุบันก่อน
+    if (await Navigator.of(context).maybePop()) return;
+
+    // 2) ถ้าชั้นนี้ pop ไม่ได้ (เช่นอยู่ root ของ nested navigator) ลองที่ root
+    await Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   void _onDockTap(BuildContext context, int index) {
     if (index == _selectedIndex) return;
     switch (index) {
       case 0:
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomePage()));
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const HomePage()),
+        );
         break;
       case 1:
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ExplorePage()));
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const ExplorePage()),
+        );
         break;
       case 2:
+        // Add action if needed
         break;
       case 3:
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const EventsPage()));
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const EventsPage()),
+        );
         break;
     }
   }
@@ -101,28 +110,26 @@ class _PhonePageState extends State<PhonePage> {
     final input = _controller.text.trim();
     if (input.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('กรุณากรอกเบอร์โทรศัพท์')),
+        const SnackBar(content: Text('Please enter a username')),
       );
       return;
     }
     setState(() => _submitting = true);
-    final ok = await PhoneApi.updatePhone(input);
+    final ok = await ChangeUsernameApi.updateUsername(input);
     setState(() => _submitting = false);
-    if (!mounted) return;
 
+    if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('อัปเดตเบอร์โทรสำเร็จ')), 
+        const SnackBar(content: Text('Username updated successfully')),
       );
-      // รีโหลดข้อมูลให้เห็นเบอร์ใหม่
       setState(() {
-        _future = PhoneApi.fetchPhoneScreenData();
+        _future = ChangeUsernameApi.fetchHeader();
       });
-      // กลับหน้า Personal Info
-      _goBackToProfile();
+      _goBackToPrevious;
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('หมายเลขไม่ถูกต้อง กรุณาลองใหม่')), 
+        const SnackBar(content: Text('Invalid username. Use 3-20 letters, numbers, or _')),
       );
     }
   }
@@ -140,32 +147,34 @@ class _PhonePageState extends State<PhonePage> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: FutureBuilder<PhoneScreenData>(
+          child: FutureBuilder<HeaderProfile>(
             future: _future,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (snapshot.hasError) {
+              if (snapshot.hasError || !snapshot.hasData) {
                 return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('เกิดข้อผิดพลาดในการโหลดข้อมูล'),
+                      const Text('Failed to load profile'),
                       const SizedBox(height: 8),
                       TextButton(
-                        onPressed: () => setState(() => _future = PhoneApi.fetchPhoneScreenData()),
-                        child: const Text('ลองอีกครั้ง'),
+                        onPressed: () => setState(() {
+                          _future = ChangeUsernameApi.fetchHeader();
+                        }),
+                        child: const Text('Retry'),
                       ),
                     ],
                   ),
                 );
               }
 
-              final data = snapshot.data!;
-              // sync ค่าเริ่มต้นของช่องกรอกให้เท่ากับเบอร์ปัจจุบัน (ครั้งแรกเท่านั้น)
+              final header = snapshot.data!;
+              // Pre-fill input with current username (only once)
               if (_controller.text.isEmpty) {
-                _controller.text = data.profile.phone;
+                _controller.text = header.username;
               }
 
               return SingleChildScrollView(
@@ -177,16 +186,16 @@ class _PhonePageState extends State<PhonePage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: _goBackToProfile,
+                          onPressed: _goBackToPrevious,
                         ),
                         const Expanded(
                           child: Center(
                             child: Text(
-                              'Personal Information',
+                              'setting',
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 24,
-                                color: Colors.black87,
+                                color: Colors.black,
                               ),
                             ),
                           ),
@@ -196,29 +205,27 @@ class _PhonePageState extends State<PhonePage> {
                     ),
                     const SizedBox(height: 28),
 
-                    // Profile avatar
+                    // Profile header (standardized)
                     CircleAvatar(
-                      radius: 64,
-                      backgroundImage: NetworkImage(data.profile.avatarUrl),
+                      radius: 50,
+                      backgroundImage: NetworkImage(header.avatarUrl),
                     ),
-                    const SizedBox(height: 16),
-
-                    // Name & email
+                    const SizedBox(height: 12),
                     Text(
-                      data.profile.name,
+                      header.name,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black87,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      data.profile.email,
+                      header.email,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 14,
                         color: Colors.grey,
                       ),
                     ),
@@ -228,7 +235,7 @@ class _PhonePageState extends State<PhonePage> {
                     // Card with input
                     Container(
                       decoration: BoxDecoration(
-                        color: PhonePage._mintBg,
+                        color: ChangeUsernamePage._mintBg,
                         borderRadius: BorderRadius.circular(20),
                       ),
                       padding: const EdgeInsets.all(18),
@@ -244,9 +251,9 @@ class _PhonePageState extends State<PhonePage> {
                           children: [
                             const Center(
                               child: Text(
-                                'Enter your new phone number',
+                                'Enter your new username',
                                 style: TextStyle(
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                   fontSize: 18,
                                   color: Colors.black87,
                                 ),
@@ -255,7 +262,7 @@ class _PhonePageState extends State<PhonePage> {
                             const SizedBox(height: 6),
                             Center(
                               child: Text(
-                                'Current: ' + data.profile.phone,
+                                'Current: @' + header.username,
                                 style: const TextStyle(fontSize: 13, color: Colors.black54),
                               ),
                             ),
@@ -263,9 +270,8 @@ class _PhonePageState extends State<PhonePage> {
                             TextField(
                               controller: _controller,
                               textAlign: TextAlign.center,
-                              keyboardType: TextInputType.phone,
                               decoration: InputDecoration(
-                                hintText: 'your phone number here',
+                                hintText: 'your username here',
                                 contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(30),
@@ -316,7 +322,7 @@ class _PhonePageState extends State<PhonePage> {
                                     ),
                                     foregroundColor: Colors.black87,
                                   ),
-                                  onPressed: _submitting ? null : _goBackToProfile,
+                                  onPressed: _submitting ? null : _goBackToPrevious,
                                   child: const Text('Cancel'),
                                 ),
                               ],
@@ -331,16 +337,6 @@ class _PhonePageState extends State<PhonePage> {
             },
           ),
         ),
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

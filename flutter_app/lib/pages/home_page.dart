@@ -4,7 +4,7 @@ import '../components/app_colors.dart';
 import '../components/header_section.dart';
 import '../components/post_card.dart';
 import '../models/post.dart';
-import 'profile_page.dart';
+import 'profile/profile_page.dart';
 import 'post_page.dart';
 import '../services/database_service.dart';
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../components/bottom_nav.dart';
-import 'app_shell.dart';
+import '../../components/bottom_nav.dart';
+import '../app_shell.dart';
 import 'allergies.dart';
 import 'profile_page.dart';
 import 'role_page.dart';
@@ -83,12 +83,15 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: PersonalInfoPage._brandGreen),
-          onPressed: () {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const ProfilePage()),
-            );
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () async {
+            // 1) ลอง pop ใน navigator ปัจจุบันก่อน
+            if (await Navigator.of(context).maybePop()) return;
+
+            // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
+            await Navigator.of(context, rootNavigator: true).maybePop();
+            // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
+            // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
           },
         ),
         title: const Text(
@@ -219,16 +222,6 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             ),
           );
         },
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }
