@@ -27,13 +27,8 @@ class HeaderSection extends StatelessWidget {
               ),
             ),
 
-
-            // KU/COM Logo
-            Image.asset(
-              'assets/images/KU.png',
-              height: 45, 
-              fit: BoxFit.contain,
-            ),
+            
+            
           ],
         ),
       ),
