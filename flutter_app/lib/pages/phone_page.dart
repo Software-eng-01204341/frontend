@@ -73,11 +73,15 @@ class _PhonePageState extends State<PhonePage> {
   late Future<PhoneScreenData> _future = PhoneApi.fetchPhoneScreenData();
   bool _submitting = false;
 
-  void _goBackToProfile() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const PersonalInfoPage()),
-    );
+  // แทนที่ของเดิมทั้งหมด
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus(); // ปิดคีย์บอร์ดเผื่อกำลังพิมพ์อยู่
+
+    // 1) ลอง pop ในสแต็กปัจจุบันก่อน
+    if (await Navigator.of(context).maybePop()) return;
+
+    // 2) ถ้าชั้นนี้ pop ไม่ได้ (เช่นอยู่ root ของ nested navigator) ลองที่ root
+    await Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   void _onDockTap(BuildContext context, int index) {
@@ -119,7 +123,7 @@ class _PhonePageState extends State<PhonePage> {
         _future = PhoneApi.fetchPhoneScreenData();
       });
       // กลับหน้า Personal Info
-      _goBackToProfile();
+      _goBackToPrevious();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('หมายเลขไม่ถูกต้อง กรุณาลองใหม่')), 
@@ -177,7 +181,7 @@ class _PhonePageState extends State<PhonePage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: _goBackToProfile,
+                          onPressed: _goBackToPrevious,
                         ),
                         const Expanded(
                           child: Center(
@@ -316,7 +320,7 @@ class _PhonePageState extends State<PhonePage> {
                                     ),
                                     foregroundColor: Colors.black87,
                                   ),
-                                  onPressed: _submitting ? null : _goBackToProfile,
+                                  onPressed: _submitting ? null : _goBackToPrevious,
                                   child: const Text('Cancel'),
                                 ),
                               ],
@@ -331,16 +335,6 @@ class _PhonePageState extends State<PhonePage> {
             },
           ),
         ),
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

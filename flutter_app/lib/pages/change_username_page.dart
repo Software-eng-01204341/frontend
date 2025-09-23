@@ -68,11 +68,15 @@ class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
 
   late Future<HeaderProfile> _future = ChangeUsernameApi.fetchHeader();
 
-  void _goBackToProfile() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const ProfilePage()),
-    );
+  // แทนที่ของเดิมทั้งหมด
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus(); // ปิดคีย์บอร์ดเผื่อกำลังพิมพ์อยู่
+
+    // 1) ลอง pop ในสแต็กปัจจุบันก่อน
+    if (await Navigator.of(context).maybePop()) return;
+
+    // 2) ถ้าชั้นนี้ pop ไม่ได้ (เช่นอยู่ root ของ nested navigator) ลองที่ root
+    await Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   void _onDockTap(BuildContext context, int index) {
@@ -122,7 +126,7 @@ class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
       setState(() {
         _future = ChangeUsernameApi.fetchHeader();
       });
-      _goBackToProfile();
+      _goBackToPrevious;
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Invalid username. Use 3-20 letters, numbers, or _')),
@@ -182,7 +186,7 @@ class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: _goBackToProfile,
+                          onPressed: _goBackToPrevious,
                         ),
                         const Expanded(
                           child: Center(
@@ -318,7 +322,7 @@ class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
                                     ),
                                     foregroundColor: Colors.black87,
                                   ),
-                                  onPressed: _submitting ? null : _goBackToProfile,
+                                  onPressed: _submitting ? null : _goBackToPrevious,
                                   child: const Text('Cancel'),
                                 ),
                               ],
@@ -333,16 +337,6 @@ class _ChangeUsernamePageState extends State<ChangeUsernamePage> {
             },
           ),
         ),
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

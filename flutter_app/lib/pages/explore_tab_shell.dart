@@ -22,7 +22,6 @@ class ExploreTabShell extends StatelessWidget {
               settings: settings,
             );
           }
-          // 👇 ชื่อ route ของหน้า root (ต้องตรงกับที่เรา popUntil เช็ค)
           return MaterialPageRoute(
             builder: (_) => const ExplorePage(),
             settings: const RouteSettings(name: '/explore/root'),

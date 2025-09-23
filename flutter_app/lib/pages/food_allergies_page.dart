@@ -91,16 +91,6 @@ class _FoodAllergiesPageState extends State<FoodAllergiesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: _onDockTap,
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
-      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -110,11 +100,14 @@ class _FoodAllergiesPageState extends State<FoodAllergiesPage> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.arrow_back),
-                    onPressed: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (_) => const AllergiesPage()),
-                      );
+                    onPressed: () async {
+                      // 1) ลอง pop ใน navigator ปัจจุบันก่อน
+                      if (await Navigator.of(context).maybePop()) return;
+
+                      // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
+                      await Navigator.of(context, rootNavigator: true).maybePop();
+                      // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
+                      // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
                     },
                   ),
                   const Expanded(
