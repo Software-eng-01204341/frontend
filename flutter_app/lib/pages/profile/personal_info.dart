@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../components/bottom_nav.dart';
-import 'app_shell.dart';
+import '../../components/bottom_nav.dart';
+import '../app_shell.dart';
 import 'allergies.dart';
 import 'profile_page.dart';
 import 'role_page.dart';

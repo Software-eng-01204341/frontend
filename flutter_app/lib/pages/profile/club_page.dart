@@ -1,94 +1,71 @@
 import 'package:flutter/material.dart';
-import 'home_page.dart';
-import 'explore_page.dart';
-import 'events_page.dart';
+import '../home_page.dart';
+import '../explore_page.dart';
+import '../events_page.dart';
 import 'personal_info.dart';
-import 'club_page.dart';
-import '../components/bottom_nav.dart';
+import 'role_page.dart';
+import '../../components/bottom_nav.dart';
 
-class RolePage extends StatefulWidget {
-  const RolePage({super.key});
+class ClubPage extends StatefulWidget {
+  const ClubPage({super.key});
 
   static const _brandGreen = Color(0xFF556B2F);
   static const _mintBg = Color(0xFFE6F0E6);
 
   @override
-  State<RolePage> createState() => _RolePageState();
+  State<ClubPage> createState() => _ClubPageState();
 }
 
 /// ------------------------------
-/// Mocked API models & service
+/// Mock API models & service
 /// ------------------------------
-class UserProfile {
+class ClubHeaderProfile {
+  final String avatarUrl;
   final String name;
   final String email;
-  final String avatarUrl;
-  const UserProfile({required this.name, required this.email, required this.avatarUrl});
+  const ClubHeaderProfile({
+    required this.avatarUrl,
+    required this.name,
+    required this.email,
+  });
 }
 
-class UserRole {
-  final String title;
-  final bool navigable; // ถ้าเป็น true จะแสดงลูกศรและกดไปหน้าถัดไปได้
-  const UserRole({required this.title, this.navigable = false});
+class ClubItemData {
+  final String role;    // เช่น 'สมาชิกชมรม'
+  final String clubName; // เช่น 'สโมสรนิสิตคณะวิศวกรรมศาสตร์'
+  const ClubItemData({required this.role, required this.clubName});
 }
 
-class RoleScreenData {
-  final UserProfile profile;
-  final List<UserRole> roles;
-  const RoleScreenData({required this.profile, required this.roles});
+class ClubScreenData {
+  final ClubHeaderProfile profile;
+  final List<ClubItemData> clubs;
+  const ClubScreenData({required this.profile, required this.clubs});
 }
 
-class RoleApi {
-  /// จำลองการเรียก API รวมข้อมูลโปรไฟล์และบทบาทผู้ใช้
-  static Future<RoleScreenData> fetchRoleScreenData() async {
-    await Future.delayed(const Duration(milliseconds: 900));
+class ClubApi {
+  static Future<ClubScreenData> fetchClubScreenData() async {
+    await Future.delayed(const Duration(milliseconds: 700));
 
-    // ข้อมูลตัวอย่างจาก mock API — เปลี่ยนตรงนี้เป็นการยิง endpoint จริงภายหลังได้
-    const profile = UserProfile(
-      name: 'Dekyingtumtim naunicom',
-      email: 'Tumtim@ku.th',
+    const profile = ClubHeaderProfile(
       avatarUrl:
           'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop',
+      name: 'Dekyingtumtim naunicom',
+      email: 'Tumtim@ku.th',
     );
 
-    const roles = [
-      UserRole(title: 'Student', navigable: false),
-      UserRole(title: 'Clubs', navigable: true),
+    const clubs = [
+      ClubItemData(role: 'สมาชิกชมรม', clubName: 'สโมสรนิสิตคณะวิศวกรรมศาสตร์'),
+      ClubItemData(role: 'รองหัวหน้าชมรม', clubName: 'cpskclub'),
+      ClubItemData(role: 'หัวหน้าชมรม', clubName: 'ชมรมรักษ์ช้างไทย'),
     ];
 
-    return const RoleScreenData(profile: profile, roles: roles);
+    return const ClubScreenData(profile: profile, clubs: clubs);
   }
 }
 
-class _RoleTextStyles {
-  static const header = TextStyle(
-    fontWeight: FontWeight.w700,
-    fontSize: 24,
-    color: Colors.black87,
-  );
-  static const name = TextStyle(
-    fontWeight: FontWeight.w700,
-    fontSize: 24,
-    color: Colors.black87,
-  );
-  static const email = TextStyle(
-    fontSize: 16,
-    color: Colors.grey,
-  );
-  static const sectionTitle = TextStyle(
-    color: RolePage._brandGreen,
-    fontSize: 20,
-    fontWeight: FontWeight.w700,
-  );
-  static const listTitle = TextStyle(
-    fontWeight: FontWeight.w400,
-    fontSize: 16,
-    color: Colors.black,
-  );
-}
-
-class _RolePageState extends State<RolePage> {
+class _ClubPageState extends State<ClubPage> {
   int _selectedIndex = -1; // not highlighting any tab
+  late final Future<ClubScreenData> _future = ClubApi.fetchClubScreenData();
 
   void _onDockTap(BuildContext context, int index) {
     if (index == _selectedIndex) return;
@@ -106,7 +83,7 @@ class _RolePageState extends State<RolePage> {
         );
         break;
       case 2:
-        // Add page
+        // Add page (if any)
         break;
       case 3:
         Navigator.pushReplacement(
@@ -117,8 +94,6 @@ class _RolePageState extends State<RolePage> {
     }
   }
 
-  late final Future<RoleScreenData> _future = RoleApi.fetchRoleScreenData();
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -126,13 +101,12 @@ class _RolePageState extends State<RolePage> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: FutureBuilder<RoleScreenData>(
+          child: FutureBuilder<ClubScreenData>(
             future: _future,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
               }
-
               if (snapshot.hasError) {
                 return Center(
                   child: Column(
@@ -149,13 +123,7 @@ class _RolePageState extends State<RolePage> {
                 );
               }
 
-              final data = snapshot.data;
-              if (data == null) {
-                return const Center(child: Text('ไม่พบข้อมูล'));
-              }
-
-              final profile = data.profile;
-              final roles = data.roles;
+              final data = snapshot.data!;
 
               return SingleChildScrollView(
                 child: Column(
@@ -178,7 +146,14 @@ class _RolePageState extends State<RolePage> {
                         ),
                         const Expanded(
                           child: Center(
-                            child: Text('Personal Information', style: _RoleTextStyles.header),
+                            child: Text(
+                              'Personal Information',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 24,
+                                color: Colors.black,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 48),
@@ -186,32 +161,39 @@ class _RolePageState extends State<RolePage> {
                     ),
                     const SizedBox(height: 28),
 
-                    // Profile avatar
+                    // Profile avatar (standardized)
                     CircleAvatar(
-                      radius: 64,
-                      backgroundImage: NetworkImage(profile.avatarUrl),
+                      radius: 50,
+                      backgroundImage: NetworkImage(data.profile.avatarUrl),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
-                    // Name & email
+                    // Name & email (standardized)
                     Text(
-                      profile.name,
+                      data.profile.name,
                       textAlign: TextAlign.center,
-                      style: _RoleTextStyles.name,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      profile.email,
+                      data.profile.email,
                       textAlign: TextAlign.center,
-                      style: _RoleTextStyles.email,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey,
+                      ),
                     ),
 
                     const SizedBox(height: 28),
 
-                    // Roles card
+                    // Clubs card (from API)
                     Container(
                       decoration: BoxDecoration(
-                        color: RolePage._mintBg,
+                        color: ClubPage._mintBg,
                         borderRadius: BorderRadius.circular(20),
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 20),
@@ -219,40 +201,24 @@ class _RolePageState extends State<RolePage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Center(
-                            child: Text('My role', style: _RoleTextStyles.sectionTitle),
+                            child: Text(
+                              'MY CLUBS',
+                              style: TextStyle(
+                                color: ClubPage._brandGreen,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 12),
 
                           ...ListTile.divideTiles(
                             context: context,
-                            tiles: roles.map((r) {
-                              return ListTile(
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                                minLeadingWidth: 24,
-                                horizontalTitleGap: 10,
-                                leading: Icon(
-                                  r.title.toLowerCase() == 'student'
-                                      ? Icons.person_outline
-                                      : Icons.groups_outlined,
-                                  size: 28,
-                                  color: Colors.black,
-                                ),
-                                title: Text(r.title, style: _RoleTextStyles.listTitle),
-                                trailing: r.navigable
-                                    ? const Icon(Icons.chevron_right, color: Colors.black)
-                                    : null,
-                                onTap: () {
-                                  if (!r.navigable) return;
-                                  // เดินทางไปหน้าที่เกี่ยวข้องของ role
-                                  if (r.title.toLowerCase() == 'clubs') {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const ClubPage()),
-                                    );
-                                  }
-                                },
-                              );
-                            }),
+                            tiles: data.clubs.map((c) => _ClubItem(
+                                  role: c.role,
+                                  clubName: c.clubName,
+                                )),
                           ).toList(),
                         ],
                       ),
@@ -263,6 +229,46 @@ class _RolePageState extends State<RolePage> {
             },
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ClubItem extends StatelessWidget {
+  const _ClubItem({
+    required this.role,
+    required this.clubName,
+  });
+
+  final String role;
+  final String clubName;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      minLeadingWidth: 24,
+      horizontalTitleGap: 12,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            role,
+            style: const TextStyle(
+              fontSize: 14,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            clubName,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+              color: Colors.black87,
+            ),
+          ),
+        ],
       ),
     );
   }

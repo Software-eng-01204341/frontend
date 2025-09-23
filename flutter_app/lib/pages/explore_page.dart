@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import '../components/header_section_explore.dart';
 import 'hashtag_feed_page.dart';
 import 'searching_page.dart'; 
-import 'profile_page.dart';
+import 'profile/profile_page.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});

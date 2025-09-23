@@ -3,10 +3,10 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
-import '../components/bottom_nav.dart';
-import 'app_shell.dart';
+import '../../components/bottom_nav.dart';
+import '../app_shell.dart';
 import 'personal_info.dart';
-import 'home_page.dart';
+import '../home_page.dart';
 import 'change_username_page.dart';
 
 /// ------------------------------

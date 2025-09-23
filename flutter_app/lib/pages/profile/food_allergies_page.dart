@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_app/pages/home_page.dart';
 import 'package:flutter_app/pages/explore_page.dart';
 import 'package:flutter_app/pages/events_page.dart';
-import 'package:flutter_app/pages/personal_info.dart';
-import 'package:flutter_app/pages/role_page.dart';
-import 'package:flutter_app/pages/allergies.dart';
-import '../components/bottom_nav.dart';
+import 'package:flutter_app/pages/profile/personal_info.dart';
+import 'package:flutter_app/pages/profile/role_page.dart';
+import 'package:flutter_app/pages/profile/allergies.dart';
+import '../../components/bottom_nav.dart';
 
 // ---- Mock API for profile header ----
 class HeaderProfile {
@@ -26,14 +26,14 @@ class HeaderProfileApi {
   }
 }
 
-class HealthAllergiesPage extends StatefulWidget {
-  const HealthAllergiesPage({super.key});
+class FoodAllergiesPage extends StatefulWidget {
+  const FoodAllergiesPage({super.key});
 
   @override
-  State<HealthAllergiesPage> createState() => _HealthAllergiesPageState();
+  State<FoodAllergiesPage> createState() => _FoodAllergiesPageState();
 }
 
-class _HealthAllergiesPageState extends State<HealthAllergiesPage> {
+class _FoodAllergiesPageState extends State<FoodAllergiesPage> {
   static const Color _brandGreen = Color(0xFF556B2F);
   static const Color _mintBg = Color(0xFFE6F0E6);
 
@@ -182,7 +182,7 @@ class _HealthAllergiesPageState extends State<HealthAllergiesPage> {
                   children: [
                     Center(
                       child: Text(
-                        'Health allergies',
+                        'Food allergies',
                         style: const TextStyle(
                           // color: Colors.black87,
                           fontWeight: FontWeight.w700,
@@ -194,7 +194,7 @@ class _HealthAllergiesPageState extends State<HealthAllergiesPage> {
                     TextField(
                       controller: _controller,
                       decoration: const InputDecoration(
-                        hintText: 'Enter Health allergies',
+                        hintText: 'Enter food allergies',
                         border: OutlineInputBorder(),
                         contentPadding:
                             EdgeInsets.symmetric(horizontal: 12, vertical: 8),

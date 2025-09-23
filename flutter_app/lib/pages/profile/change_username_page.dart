@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'home_page.dart';
-import 'explore_page.dart';
-import 'events_page.dart';
+import '../home_page.dart';
+import '../explore_page.dart';
+import '../events_page.dart';
 import 'personal_info.dart';
 import 'profile_page.dart';
-import '../components/bottom_nav.dart';
+import '../../components/bottom_nav.dart';
 
 class ChangeUsernamePage extends StatefulWidget {
   const ChangeUsernamePage({super.key});
