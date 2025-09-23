@@ -10,6 +10,7 @@ import '../models/post.dart' as models;
 
 import '../components/filter_pill.dart';
 import 'filter_sheet.dart';
+import 'post_page.dart';
 
 import '../components/header_section_hashtag.dart';
 
@@ -292,8 +293,11 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
             );
           },
           onCardTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('เปิดโพสต์ของ @${p.username}')),
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PostPage(post: mpost),
+              ),
             );
           },
           onAvatarTap: () {},
