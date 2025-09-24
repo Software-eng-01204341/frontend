@@ -2,126 +2,229 @@ import 'package:flutter/material.dart';
 import 'add_post_private_page.dart';
 import 'package:flutter_app/components/sel_category.dart';
 
+// ===== tokens =====
+const _brand = Color(0xFF3E6B3E);
+const _brandSoft = Color(0xFFE9F2EA);
+const _pillUnsel = Color(0xFFF0ECFF);
+const _cardBg = Colors.white;
+
+/// หน้าเขียนโพสต์แบบ Public
 class AddPostPublicPage extends StatefulWidget {
-  const AddPostPublicPage({super.key});
+  final String? returnToRouteName;
+  const AddPostPublicPage({super.key, this.returnToRouteName});
 
   @override
   State<AddPostPublicPage> createState() => _AddPostPublicPageState();
 }
 
 class _AddPostPublicPageState extends State<AddPostPublicPage> {
-  static const _brandGreen = Color(0xFF556B2F);
-  static const _chipBg = Color(0xFFF3F4F6);
-  static const _lavender = Color(0xFFEDE6FA);
-
   final _text = TextEditingController();
   final _categories = <String>['การเรียน', 'เกมเมอร์'];
   final _roles = <String>['นิสิตวิศวกรรมศาสตร์', 'สมาชิกชมรม CPSK'];
 
-  Future<void> _openSelRoleCategory() async {
-  final result = await showModalBottomSheet<FilterSheetResult>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent, // ให้เราคุมพื้นหลังเอง
-    useSafeArea: false,                  // ไม่เว้น safe area อัตโนมัติ
-    builder: (ctx) {
-      return MediaQuery.removePadding(
-        context: ctx,
-        removeTop: true,                 // ตัด top padding ออก
-        child: SafeArea(
-          top: false,                    // กันซ้ำชั้น
-          child: Container(
-            // ถ้าอยากโค้งด้านบน คุมเองตรงนี้ (ไม่ใช่ของ showModalBottomSheet)
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            // ปกติให้กินพื้นที่สูง ~95–98% ของจอ
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.98,
-            ),
-            child: FilterBottomSheet(
-              loadFilters: mockLoadFilters,
-              initial: FilterSheetResult(
-                categoryIds: _categories.toSet(),
-              ),
-            ),
-          ),
+  Future<void> _addTag(List<String> target, String title) async {
+    final c = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('เพิ่ม $title'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
-      );
-    },
-  );
-
-  if (result is FilterSheetResult) {
-    setState(() {
-      _categories..clear()..addAll(result.categoryIds);
-    });
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('ยกเลิก')),
+          FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('เพิ่ม')),
+        ],
+      ),
+    );
+    if ((value ?? '').isNotEmpty) setState(() => target.add(value!));
   }
 }
 
 
   void _submit() {
-    if (_text.text.trim().isEmpty) return;
+    final content = _text.text.trim();
+    if (content.isEmpty) return;
     final payload = {
-      'visibility': 'public',
-      'content': _text.text.trim(),
+      'visibility': _isPublic ? 'public' : 'private',
+      'content': content,
       'categories': _categories,
       'roles': _roles,
     };
-    debugPrint('POST payload: $payload');
+    debugPrint('POST payload (public): $payload');
     Navigator.pop(context, payload);
   }
 
-  Widget _audienceToggle() => Row(
+  // ---------- UI blocks ----------
+  Widget _visibilitySwitch() {
+    // สวิตช์แบบ “แคปซูล” + ไอคอน & label
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _pillUnsel,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _PillOption(
-            label: 'Public',
-            icon: Icons.public,
-            selected: true,
-            onTap: () {},
-            selectedColor: _brandGreen,
-            unselectedColor: _lavender,
-          ),
+          Icon(_isPublic ? Icons.public : Icons.lock,
+              size: 16, color: _isPublic ? _brand : Colors.black54),
+          const SizedBox(width: 6),
+          Text(_isPublic ? 'Public' : 'Private',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _isPublic ? _brand : Colors.black87,
+              )),
           const SizedBox(width: 8),
-          _PillOption(
-            label: 'Private',
-            icon: Icons.lock,
-            selected: false,
-            onTap: () => Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const AddPostPrivatePage()),
-            ),
-            selectedColor: _brandGreen,
-            unselectedColor: _lavender,
+          Switch(
+            value: _isPublic,
+            onChanged: (v) {
+              if (!v) {
+                // เลื่อนไป Private ตามฟลโว์เดิม
+                _goPrivate();
+              } else {
+                setState(() => _isPublic = true);
+              }
+            },
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            activeColor: Colors.white,
+            activeTrackColor: _brand,
+            inactiveThumbColor: Colors.white,
+            inactiveTrackColor: Colors.black26,
           ),
         ],
-      );
+      ),
+    );
+  }
+
+  Widget _composerCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: _cardBg.withOpacity(0.92),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.black12),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(.04), blurRadius: 14, offset: const Offset(0,6))],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const CircleAvatar(radius: 20, backgroundColor: Color(0xFFEDEDED)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: _text,
+              onChanged: (_) => setState(() {}),
+              maxLines: null,
+              minLines: 6,
+              maxLength: _maxChars,
+              decoration: const InputDecoration(
+                hintText: 'อยากเล่าอะไรให้ทุกคนรู้บ้าง?',
+                border: InputBorder.none,
+                counterText: '',
+              ),
+              style: const TextStyle(fontSize: 16, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _attachmentsToolbar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: Colors.white, border: Border.all(color: Colors.black12), borderRadius: BorderRadius.circular(14),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal, physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: const [
+            _ToolIcon(icon: Icons.image_outlined, label: 'รูป'),
+            SizedBox(width: 8),
+            _ToolIcon(icon: Icons.tag_outlined, label: '#แฮชแท็ก'),
+            SizedBox(width: 8),
+            _ToolIcon(icon: Icons.alternate_email, label: 'เมนชัน'),
+            SizedBox(width: 8),
+            _ToolIcon(icon: Icons.link_outlined, label: 'ลิงก์'),
+            SizedBox(width: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _section(String title, List<String> items, VoidCallback onAdd) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.8, color: Color(0xFF2F2F2F))),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: _brandSoft, borderRadius: BorderRadius.circular(8)),
+            child: const Text('ปรับเพื่อเจาะจงผู้ชม', style: TextStyle(fontSize: 11, color: _brand)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10, runSpacing: 10,
+          children: [
+            for (final it in items)
+              InputChip(
+                label: Text(it),
+                backgroundColor: _brandSoft,
+                labelStyle: const TextStyle(fontWeight: FontWeight.w600),
+                onDeleted: () => setState(() => items.remove(it)),
+              ),
+            ActionChip(
+              onPressed: onAdd,
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('เพิ่ม'),
+              backgroundColor: Colors.grey.shade100,
+              shape: StadiumBorder(side: BorderSide(color: Colors.grey.shade300)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final canPost = _text.text.trim().isNotEmpty;
+    final chars = _text.text.characters.length;
+    final canPost = _text.text.trim().isNotEmpty && chars <= _maxChars;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAF8),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: canPost ? _submit : null,
+        label: const Text('Post'),
+        icon: const Icon(Icons.send_rounded, size: 18),
+        backgroundColor: canPost ? _brand : Colors.black26,
+        foregroundColor: Colors.white,
+      ),
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            // Header
+            // App bar (ไม่มีปุ่ม Post บนนี้แล้ว)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
               child: Row(
                 children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                  Expanded(child: Center(child: _audienceToggle())),
-                  TextButton(
-                    onPressed: canPost ? _submit : null,
-                    child: Text('Post',
-                        style: TextStyle(color: canPost ? _brandGreen : Colors.grey, fontWeight: FontWeight.w600)),
-                  ),
+                  IconButton(onPressed: _cancel, icon: const Icon(Icons.close_rounded)),
+                  Expanded(child: Center(child: _visibilitySwitch())),
+                  const SizedBox(width: 48), // balance ขวา (แทนที่ตำแหน่งปุ่ม Post เดิม)
                 ],
               ),
             ),
             const Divider(height: 1),
+
             // Body
             Expanded(
               child: SingleChildScrollView(
@@ -162,7 +265,7 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
                           onDeleted: () => setState(() => _categories.remove(c)),
                         ),
                       ActionChip(
-                        onPressed: _openSelRoleCategory,
+                        onPressed: () => _addTag(_categories, 'Category'),
                         avatar: const Icon(Icons.add, size: 18),
                         label: const Text(''),
                         backgroundColor: const Color(0xFFF3F4F6),
@@ -184,7 +287,7 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
                           onDeleted: () => setState(() => _roles.remove(r)),
                         ),
                       ActionChip(
-                        onPressed: _openSelRoleCategory,
+                        onPressed: () => _addTag(_roles, 'Role'),
                         avatar: const Icon(Icons.add, size: 18),
                         label: const Text(''),
                         backgroundColor: const Color(0xFFF3F4F6),
@@ -203,51 +306,29 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
   }
 }
 
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-  @override
-  Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF5A3D1C)));
-}
-
-class _PillOption extends StatelessWidget {
-  final String label;
+/* ========== small widgets ========== */
+class _ToolIcon extends StatelessWidget {
   final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color selectedColor;
-  final Color unselectedColor;
-  const _PillOption({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    required this.selectedColor,
-    required this.unselectedColor,
-  });
+  final String label;
+  const _ToolIcon({required this.icon, required this.label});
+
   @override
   Widget build(BuildContext context) {
-    final bg = selected ? selectedColor : unselectedColor;
-    final fg = selected ? Colors.white : const Color(0xFF4A4A4A);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(28),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: selected
-              ? [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))]
-              : null,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {},
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: Colors.black87),
+              const SizedBox(width: 6),
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 16, color: fg),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w600)),
-        ]),
       ),
     );
   }
