@@ -9,7 +9,7 @@ import '../../models/post.dart' as models;
 
 
 import '../../components/filter_pill.dart';
-import '../filter_sheet.dart';
+import '../../components/filter_sheet.dart';
 import '../post_page.dart';
 
 import '../../components/header_section_hashtag.dart';

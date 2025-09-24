@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../components/app_colors.dart'; 
+import 'app_colors.dart'; 
 
 /* ─────────── Models ─────────── */
 class OptionItem {

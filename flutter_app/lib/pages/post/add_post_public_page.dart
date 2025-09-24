@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'add_post_private_page.dart';
+import 'package:flutter_app/components/sel_category.dart';
 
 class AddPostPublicPage extends StatefulWidget {
   const AddPostPublicPage({super.key});
@@ -17,25 +18,47 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
   final _categories = <String>['การเรียน', 'เกมเมอร์'];
   final _roles = <String>['นิสิตวิศวกรรมศาสตร์', 'สมาชิกชมรม CPSK'];
 
-  Future<void> _addTag(List<String> target, String title) async {
-    final c = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('เพิ่ม $title'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
+  Future<void> _openSelRoleCategory() async {
+  final result = await showModalBottomSheet<FilterSheetResult>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent, // ให้เราคุมพื้นหลังเอง
+    useSafeArea: false,                  // ไม่เว้น safe area อัตโนมัติ
+    builder: (ctx) {
+      return MediaQuery.removePadding(
+        context: ctx,
+        removeTop: true,                 // ตัด top padding ออก
+        child: SafeArea(
+          top: false,                    // กันซ้ำชั้น
+          child: Container(
+            // ถ้าอยากโค้งด้านบน คุมเองตรงนี้ (ไม่ใช่ของ showModalBottomSheet)
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            // ปกติให้กินพื้นที่สูง ~95–98% ของจอ
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.98,
+            ),
+            child: FilterBottomSheet(
+              loadFilters: mockLoadFilters,
+              initial: FilterSheetResult(
+                categoryIds: _categories.toSet(),
+              ),
+            ),
+          ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('ยกเลิก')),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('เพิ่ม')),
-        ],
-      ),
-    );
-    if ((value ?? '').isNotEmpty) setState(() => target.add(value!));
+      );
+    },
+  );
+
+  if (result is FilterSheetResult) {
+    setState(() {
+      _categories..clear()..addAll(result.categoryIds);
+    });
   }
+}
+
 
   void _submit() {
     if (_text.text.trim().isEmpty) return;
@@ -139,7 +162,7 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
                           onDeleted: () => setState(() => _categories.remove(c)),
                         ),
                       ActionChip(
-                        onPressed: () => _addTag(_categories, 'Category'),
+                        onPressed: _openSelRoleCategory,
                         avatar: const Icon(Icons.add, size: 18),
                         label: const Text(''),
                         backgroundColor: const Color(0xFFF3F4F6),
@@ -161,7 +184,7 @@ class _AddPostPublicPageState extends State<AddPostPublicPage> {
                           onDeleted: () => setState(() => _roles.remove(r)),
                         ),
                       ActionChip(
-                        onPressed: () => _addTag(_roles, 'Role'),
+                        onPressed: _openSelRoleCategory,
                         avatar: const Icon(Icons.add, size: 18),
                         label: const Text(''),
                         backgroundColor: const Color(0xFFF3F4F6),
