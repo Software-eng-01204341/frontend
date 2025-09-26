@@ -3,7 +3,7 @@ import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
 import 'explore/explore_page.dart';
-import 'post/add_post_public_page.dart';
+import 'createpost/add_post_public_page.dart';
 import 'events_page.dart';
 import 'explore/explore_tab_shell.dart';
 
