@@ -11,7 +11,7 @@ import '../services/database_service.dart';
 import '../services/auth_service.dart';
 
 import '../components/filter_pill.dart';
-import 'filter_sheet.dart';
+import '../components/filter_sheet.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -195,18 +195,19 @@ class _HomePageState extends State<HomePage> {
                   leading: Icons.filter_list,
                   selected: false,
                   onTap: () async {
-                    final result =
-                        await showModalBottomSheet<FilterSheetResult>(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (_) => FilterBottomSheet(
-                        loadFilters: mockLoadFilters, // keep structure; no-op
-                        initial: const FilterSheetResult(
-                          facultyIds: {}, clubIds: {}, categoryIds: {},
-                        ),
-                      ),
-                    );
+                    final result = await showModalBottomSheet<FilterSheetResult>(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => FilterBottomSheet(
+                    loadFilters: mockLoadFilters, // keep structure; no-op
+                    initial: const FilterSheetResult(
+                      facultyIds: <String>{}, 
+                      clubIds: <String>{}, 
+                      categoryIds: <String>{},
+                    ),
+                  ),
+                );
 
                     if (result != null) {
                       // Keep state structure; apply to API later
