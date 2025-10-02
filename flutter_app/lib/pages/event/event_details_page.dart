@@ -1,6 +1,7 @@
 // lib/pages/event/event_detail_page.dart
 import 'package:flutter/material.dart';
 import '../../models/event.dart';
+import 'qa_page.dart'; // ✅ เพิ่ม import สำหรับหน้า Q&A
 
 // ===== THEME =====
 const _bg = Color(0xFFFFFFFF);
@@ -264,8 +265,16 @@ class _EventDetailPageState extends State<EventDetailPage> {
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Open Q&A…')),
+                // ✅ นำทางไปหน้า Q&A
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => QaPage(
+                      title: 'Q&A • ${e.title}',
+                      organizerName: (e.organizer == null || e.organizer!.trim().isEmpty)
+                          ? 'Organizer'
+                          : e.organizer!.trim(),
+                    ),
+                  ),
                 );
               },
               borderRadius: BorderRadius.circular(14),
