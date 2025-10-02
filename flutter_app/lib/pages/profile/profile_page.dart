@@ -1,10 +1,10 @@
 // lib/pages/profile_page.dart
 import 'package:flutter/material.dart';
-import 'app_shell.dart';
-import 'auth_gate.dart';
-import '../services/auth_service.dart';
-import '../services/database_service.dart';
-import '../models/user.dart';
+import '../app_shell.dart';
+import '../login/auth_gate.dart';
+import '../../services/auth_service.dart';
+import '../../services/database_service.dart';
+import '../../models/user.dart';
 
 class ProfilePage extends StatefulWidget {
   /// If null -> show current user profile (editable). If not null -> user ObjectID string.

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../components/header_section_explore.dart';
 import 'hashtag_feed_page.dart';
 import '../searching_page.dart'; 
-import '../profile_page.dart';
+import '../profile/profile_page.dart';
 import '../../services/database_service.dart';
 import '../../models/trend.dart' as tr;
 

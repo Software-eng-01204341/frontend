@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../services/database_service.dart';
+import '../../services/database_service.dart';
 
-import '../components/header_section.dart';
-import '../components/search_filter_bar.dart';
-import '../components/event_card.dart';
-import 'profile_page.dart';
+import '../../components/header_section.dart';
+import '../../components/search_filter_bar.dart';
+import '../../components/event_card.dart';
+import '../profile/profile_page.dart';
 
-import '../controllers/event.dart';
-import '../controllers/base.dart';
-import '../models/event.dart';
+import '../../controllers/event.dart';
+import '../../controllers/base.dart';
+import '../../models/event.dart';
 // DatabaseService already imported above
 
 class EventsPage extends StatefulWidget {

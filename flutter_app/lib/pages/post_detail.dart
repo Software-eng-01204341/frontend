@@ -5,7 +5,7 @@ import 'package:flutter_app/components/post_card.dart';
 import 'package:flutter_app/models/post.dart' as models;
 import 'package:flutter_app/services/database_service.dart';
 import 'package:flutter_app/services/auth_service.dart';
-import 'profile_page.dart';
+import 'profile/profile_page.dart';
 
 class PostPage extends StatefulWidget {
   final models.Post post;
