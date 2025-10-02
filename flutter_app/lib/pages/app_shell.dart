@@ -4,7 +4,7 @@ import '../components/bottom_nav.dart';
 import 'home_page.dart';
 import 'explore/explore_page.dart';
 import 'createpost/add_post_public_page.dart';
-import 'events_page.dart';
+import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';
 
 class AppShell extends StatefulWidget {

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../home_page.dart';
 import '../explore/explore_page.dart';
-import '../events_page.dart';
+import '../event/events_page.dart';
 import 'personal_info.dart';
 import '../../components/bottom_nav.dart';
 

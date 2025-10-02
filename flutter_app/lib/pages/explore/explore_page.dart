@@ -113,7 +113,7 @@ class _ExplorePageState extends State<ExplorePage> {
       searchEditable: false, // โหมด Explore: กดแล้วพาไป SearchingPage
       onSearchTap: () {
         Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const SearchingPage()), // ⬅️ แก้ตรงนี้
+          MaterialPageRoute(builder: (_) => const SearchingPage()), 
         );
       },
     );

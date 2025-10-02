@@ -8,7 +8,7 @@ import '../components/post_card.dart';
 import '../models/post.dart' as models;
 
 import '../components/filter_pill.dart';
-import 'filter_sheet.dart';
+import '../components/filter_sheet.dart';
 
 class SearchFeedPage extends StatefulWidget {
   final String? initialQuery; // รับคำจาก SearchingPage

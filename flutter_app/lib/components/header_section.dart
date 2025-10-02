@@ -20,7 +20,7 @@ class HeaderSection extends StatelessWidget {
             // ---------- แถวบน: Avatar ซ้าย + KU/COM ขวา ----------
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // Avatar
                 GestureDetector(
@@ -42,7 +42,7 @@ class HeaderSection extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
 
             // ---------- Title + Tagline ----------
             Center(
