@@ -3,7 +3,7 @@ import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
 import 'explore/explore_page.dart';
-import 'createpost/add_post_public_page.dart';
+import 'createpost/make_post.dart';
 import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';
 
@@ -30,7 +30,7 @@ class _AppShellState extends State<AppShell> {
       case 1:
         return ExploreTabShell(navKey: _exploreNavKey);
       case 2:
-        return const AddPostPublicPage();
+        return const MakePostPage();
       case 3:
         return EventsPage(); // ไม่ใส่ const ถ้าหน้านี้มี state/fetch
       default:

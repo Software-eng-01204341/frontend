@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../home_page.dart';
 import '../explore/explore_page.dart';
 import '../event/events_page.dart';
-import 'personal_info.dart';
 import 'club_page.dart';
+import 'profile_page.dart';
 import '../../components/bottom_nav.dart';
 
 class RolePage extends StatefulWidget {
@@ -165,15 +165,12 @@ class _RolePageState extends State<RolePage> {
                     Row(
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.arrow_back),
-                          onPressed: () async {
-                            // 1) ลอง pop ใน navigator ปัจจุบันก่อน
-                            if (await Navigator.of(context).maybePop()) return;
-
-                            // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
-                            await Navigator.of(context, rootNavigator: true).maybePop();
-                            // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
-                            // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
+                          icon: const Icon(Icons.arrow_back, color: Colors.black87),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const ProfilePage()),
+                            );
                           },
                         ),
                         const Expanded(
@@ -214,46 +211,50 @@ class _RolePageState extends State<RolePage> {
                         color: RolePage._mintBg,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 20),
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Center(
-                            child: Text('My role', style: _RoleTextStyles.sectionTitle),
+                          Center(
+                            child: Text('My role', style: _RoleTextStyles.sectionTitle.copyWith(color: Colors.black)),
                           ),
-                          const SizedBox(height: 12),
-
-                          ...ListTile.divideTiles(
-                            context: context,
-                            tiles: roles.map((r) {
-                              return ListTile(
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                                minLeadingWidth: 24,
-                                horizontalTitleGap: 10,
-                                leading: Icon(
-                                  r.title.toLowerCase() == 'student'
-                                      ? Icons.person_outline
-                                      : Icons.groups_outlined,
-                                  size: 28,
-                                  color: Colors.black,
+                          const SizedBox(height: 8),
+                          ...List.generate(roles.length, (i) {
+                            final r = roles[i];
+                            return Column(
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.symmetric(vertical: r.title.toLowerCase() == 'clubs' ? 6 : 8),
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                    minLeadingWidth: 24,
+                                    horizontalTitleGap: 10,
+                                    leading: Icon(
+                                      r.title.toLowerCase() == 'student'
+                                          ? Icons.person_outline
+                                          : Icons.groups_outlined,
+                                      size: 28,
+                                      color: Colors.black,
+                                    ),
+                                    title: Text(r.title, style: _RoleTextStyles.listTitle),
+                                    trailing: r.navigable
+                                        ? const Icon(Icons.chevron_right, color: Colors.black)
+                                        : null,
+                                    onTap: () {
+                                      if (!r.navigable) return;
+                                      if (r.title.toLowerCase() == 'clubs') {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => const ClubPage()),
+                                        );
+                                      }
+                                    },
+                                  ),
                                 ),
-                                title: Text(r.title, style: _RoleTextStyles.listTitle),
-                                trailing: r.navigable
-                                    ? const Icon(Icons.chevron_right, color: Colors.black)
-                                    : null,
-                                onTap: () {
-                                  if (!r.navigable) return;
-                                  // เดินทางไปหน้าที่เกี่ยวข้องของ role
-                                  if (r.title.toLowerCase() == 'clubs') {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const ClubPage()),
-                                    );
-                                  }
-                                },
-                              );
-                            }),
-                          ).toList(),
+                                if (i != roles.length - 1) const Divider(height: 0),
+                              ],
+                            );
+                          }),
                         ],
                       ),
                     ),
@@ -263,6 +264,16 @@ class _RolePageState extends State<RolePage> {
             },
           ),
         ),
+      ),
+      bottomNavigationBar: BottomDockNav(
+        index: -1,
+        onTap: (i) => _onDockTap(context, i),
+        items: const [
+          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
+          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
+          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
+          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
+        ],
       ),
     );
   }
