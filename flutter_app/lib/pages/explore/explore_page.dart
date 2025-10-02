@@ -1,12 +1,12 @@
 // lib/pages/explore_page.dart
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
 import '../../components/header_section_explore.dart';
 import 'hashtag_feed_page.dart';
 import '../searching_page.dart'; 
 import '../profile_page.dart';
+import '../../services/database_service.dart';
+import '../../models/trend.dart' as tr;
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -15,12 +15,8 @@ class ExplorePage extends StatefulWidget {
 }
 
 class _ExplorePageState extends State<ExplorePage> {
-  // ---- API base ----
-  static const _defaultBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://backend-xe4h.onrender.com',
-  );
-  late final _api = _TrendsApi(baseUrl: _defaultBaseUrl);
+  // ---- Centralized service ----
+  late final DatabaseService _db = DatabaseService();
 
   // ---- State ----
   final _scrollCtrl = ScrollController();
@@ -32,7 +28,7 @@ class _ExplorePageState extends State<ExplorePage> {
   final String _category = 'trending';
   String? _nextCursor;
 
-  List<TrendItem> _items = [];
+  List<tr.TrendItem> _items = [];
 
   @override
   void initState() {
@@ -56,7 +52,7 @@ class _ExplorePageState extends State<ExplorePage> {
       _nextCursor = null;
     });
     try {
-      final res = await _api.fetchTrends(
+      final res = await _db.getTrends(
         location: _location,
         category: _category,
         limit: 20,
@@ -78,7 +74,7 @@ class _ExplorePageState extends State<ExplorePage> {
     if (_fetchingMore || _nextCursor == null) return;
     setState(() => _fetchingMore = true);
     try {
-      final res = await _api.fetchTrends(
+      final res = await _db.getTrends(
         location: _location,
         category: _category,
         cursor: _nextCursor,
@@ -198,7 +194,7 @@ class _ExplorePageState extends State<ExplorePage> {
     );
   }
 
-  Widget _trendTile(TrendItem t) {
+  Widget _trendTile(tr.TrendItem t) {
     return ListTile(
       onTap: () {
         final tag = (t.tag ?? t.title).replaceFirst('#', '');
@@ -278,119 +274,5 @@ class _ExplorePageState extends State<ExplorePage> {
         ),
       ),
     );
-  }
-}
-
-// ===== Model & API =====
-class TrendItem {
-  final String title;
-  final String? tag;
-  final String? context;
-  final int? postCount;
-  final int rank;
-
-  TrendItem({
-    required this.title,
-    required this.rank,
-    this.tag,
-    this.context,
-    this.postCount,
-  });
-
-  factory TrendItem.fromJson(Map<String, dynamic> j) => TrendItem(
-        title: j['title'] as String,
-        tag: j['tag'] as String?,
-        context: j['context'] as String?,
-        postCount: j['postCount'] as int?,
-        rank: (j['rank'] ?? 0) as int,
-      );
-}
-
-class TrendsResponse {
-  final List<TrendItem> items;
-  final String? nextCursor;
-  TrendsResponse({required this.items, this.nextCursor});
-}
-
-class _TrendsApi {
-  final String baseUrl;
-  _TrendsApi({required this.baseUrl});
-
-  Future<TrendsResponse> fetchTrends({
-    required String location,
-    required String category,
-    String? cursor,
-    int limit = 20,
-  }) async {
-    final uri = Uri.parse('$baseUrl/trends').replace(queryParameters: {
-      'location': location,
-      'category': category,
-      'limit': '$limit',
-      if (cursor != null) 'cursor': cursor,
-    });
-
-    try {
-      final resp = await http.get(uri, headers: {'Accept': 'application/json'});
-      if (resp.statusCode == 200) {
-        final data = json.decode(resp.body) as Map<String, dynamic>;
-        final items = (data['items'] as List)
-            .map((e) => TrendItem.fromJson(e as Map<String, dynamic>))
-            .toList();
-        final next = data['nextCursor'] as String?;
-        return TrendsResponse(items: items, nextCursor: next);
-      }
-      return _mock(location: location, category: category, cursor: cursor, limit: limit);
-    } catch (_) {
-      return _mock(location: location, category: category, cursor: cursor, limit: limit);
-    }
-  }
-
-  TrendsResponse _mock({
-    required String location,
-    required String category,
-    String? cursor,
-    int limit = 20,
-  }) {
-    final seeds = <Map<String, dynamic>>[
-      {'title':'#ELLE80thxNuNew','postCount':83000,'context':'Trending'},
-      {'title':'CHAWARIN AT ELLE PARTY','postCount':76900,'context':'Trending'},
-      {'title':'#TEASER_BAMBAMXTIMETHAI','postCount':152000,'context':'Trending'},
-      {'title':'#Givenchy','postCount':15400,'context':'Trending'},
-      {'title':'#BUSSINGJAPANEP6','postCount':440000,'context':'Trending'},
-      {'title':'#MillexPerthSanta','postCount':753000,'context':'Trending'},
-      {'title':'#Tpop','postCount':92000,'context':'Trending'},
-      {'title':'#Blackpink','postCount':215000,'context':'Trending'},
-      {'title':'#KinnPorsche','postCount':128000,'context':'Trending'},
-      {'title':'#Ninew','postCount':56000,'context':'Trending'},
-      {'title':'#GMMTV2025','postCount':301000,'context':'Trending'},
-      {'title':'#LISA','postCount':580000,'context':'Trending'},
-      {'title':'#Bangkok','postCount':64000,'context':'Trending'},
-      {'title':'#MetGala','postCount':442000,'context':'Trending'},
-      {'title':'#SEA Games','postCount':101000,'context':'Trending'},
-      {'title':'#PremierLeague','postCount':390000,'context':'Trending'},
-      {'title':'#ThailandElection','postCount':88000,'context':'Trending'},
-      {'title':'#AI','postCount':225000,'context':'Trending'},
-      {'title':'#Flutter','postCount':36000,'context':'Trending'},
-      {'title':'#DartLang','postCount':21000,'context':'Trending'},
-      {'title':'#UIUX','postCount':15100,'context':'Trending'},
-    ];
-
-    final list = List<TrendItem>.generate(seeds.length, (i) {
-      final m = seeds[i];
-      final ctx = (m['context'] as String?) ?? 'Trending in $location';
-      return TrendItem(
-        title: m['title'] as String,
-        rank: i + 1,
-        postCount: m['postCount'] as int?,
-        context: ctx.replaceAll('Trending in Thailand', 'Trending in $location'),
-      );
-    });
-
-    final start = int.tryParse(cursor ?? '0') ?? 0;
-    final end = (start + limit).clamp(0, list.length);
-    final pageItems = list.sublist(start, end);
-    final next = end < list.length ? '$end' : null;
-
-    return TrendsResponse(items: pageItems, nextCursor: next);
   }
 }

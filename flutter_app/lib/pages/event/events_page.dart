@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../services/auth_service.dart';
+import '../services/database_service.dart';
 
 import '../components/header_section.dart';
 import '../components/search_filter_bar.dart';
@@ -12,7 +10,7 @@ import 'profile_page.dart';
 import '../controllers/event.dart';
 import '../controllers/base.dart';
 import '../models/event.dart';
-import '../services/database_service.dart';
+// DatabaseService already imported above
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -108,65 +106,7 @@ class _EventsPageState extends State<EventsPage> {
       _devError = null;
     });
     try {
-      // Build /api/event with centralized helper and attach auth headers
-      final uri = AuthService.I.apiUri('/event');
-      final res = await http
-          .get(uri, headers: AuthService.I.headers())
-          .timeout(const Duration(seconds: 12));
-
-      if (res.statusCode != 200) {
-        throw Exception('GET /api/event -> ${res.statusCode}: ${res.body}');
-      }
-
-      final data = jsonDecode(res.body);
-      if (data is! List) {
-        throw Exception('Unexpected response shape');
-      }
-
-      DateTime? _parseTime(dynamic v) {
-        if (v == null) return null;
-        // Accept epoch millis or ISO-8601 strings
-        if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
-        final s = v.toString();
-        return DateTime.tryParse(s);
-      }
-
-      String? _str(dynamic v) => v == null ? null : v.toString();
-
-      final items = <AppEvent>[];
-      for (final e in data) {
-        if (e is! Map) continue;
-        final ev = e['event'] as Map<String, dynamic>?;
-        final schedules = (e['schedules'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-        if (ev == null) continue;
-
-        // pick first schedule (if exists) as primary time/location
-        DateTime start = DateTime.now();
-        DateTime? end;
-        String? loc;
-        if (schedules.isNotEmpty) {
-          final s0 = schedules.first;
-          start = _parseTime(s0['time_start']) ?? start;
-          end = _parseTime(s0['time_end']);
-          loc = _str(s0['location']);
-        }
-
-        items.add(AppEvent(
-          id: _str(ev['id']) ?? _str(ev['_id']) ?? '',
-          title: _str(ev['topic']) ?? '(untitled)',
-          description: _str(ev['description']),
-          category: null,
-          role: null,
-          location: loc,
-          startTime: start,
-          endTime: end,
-          imageUrl: null,
-          organizer: _str(ev['org_of_content']),
-          isFree: null,
-          likeCount: null,
-        ));
-      }
-
+      final items = await _db.getEventsFiberList();
       setState(() {
         _devItems = items;
         _devLoading = false;
