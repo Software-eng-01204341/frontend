@@ -1,312 +1,231 @@
+// lib/pages/event/events_page.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../services/database_service.dart';
+import 'package:flutter/services.dart';
 
-import '../../components/header_section.dart';
-import '../../components/search_filter_bar.dart';
-import '../../components/event_card.dart';
-import '../profile/profile_page.dart';
-
-import '../../controllers/event.dart';
-import '../../controllers/base.dart';
+import '../../components/app_colors.dart';
 import '../../models/event.dart';
-// DatabaseService already imported above
+
+import '../../components/filter_pill.dart';
+import '../../components/filter_sheet.dart';
+import '../profile/profile_page.dart';
+import 'event_details_page.dart';
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
-
   @override
   State<EventsPage> createState() => _EventsPageState();
 }
 
 class _EventsPageState extends State<EventsPage> {
+  late final Future<List<_EventVM>> _future;
 
-  late final DatabaseService _db = DatabaseService();
-  late final EventsController _ctl = EventsController(db: _db);
-
-  final _scroll = ScrollController();
-
-  // --- Load guard กันค้างนานเกินไป ---
-  static const _guard = Duration(seconds: 12);
-  Timer? _loadGuardTimer;
-  bool _stalled = false;
-  String? _hardError; // เอาไว้แสดงข้อความถ้าค้าง/พัง
-
-  // Direct fetch (dev) state
-  bool _devLoading = true;
-  String? _devError;
-  List<AppEvent> _devItems = const [];
+  final _searchCtrl = TextEditingController();
+  int _activeFiltersCount = 0;
+  FilterSheetResult _filters = const FilterSheetResult();
 
   @override
   void initState() {
     super.initState();
-    // Fetch events from /api/event using logged-in auth headers
-    _fetchEventsDirect();
-    // Keep controller wiring in place (no-op while in direct mode)
-    _ctl.addListener(_onCtlChanged);
-    _scroll.addListener(_maybeLoadMore);
-  }
-
-  void _onCtlChanged() {
-    // ถ้าเริ่ม loading → ตั้ง timer เฝ้า
-    if (_ctl.loading) {
-      _hardError = null;
-      _armLoadGuard();
-    } else {
-      _cancelLoadGuard();
-      if (_stalled) setState(() => _stalled = false);
-    }
-    // ถ้า controller มี error property จะดีมาก;
-    // ถ้าไม่มี เราใช้ load-guard ช่วยแสดงข้อความให้ผู้ใช้แทน
-  }
-
-  void _armLoadGuard() {
-    _cancelLoadGuard();
-    _loadGuardTimer = Timer(_guard, () {
-      if (!mounted) return;
-      if (_ctl.loading) {
-        setState(() {
-          _stalled = true;
-          _hardError = 'โหลดข้อมูลนานผิดปกติ (>${_guard.inSeconds}s) — อาจมีปัญหาการเชื่อมต่อหรือเซิร์ฟเวอร์ช้า';
-        });
-      }
-    });
-  }
-
-  void _cancelLoadGuard() {
-    _loadGuardTimer?.cancel();
-    _loadGuardTimer = null;
-  }
-
-  void _maybeLoadMore() {
-    if (_ctl.loading || _ctl.fetchingMore) return;
-    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) {
-      _ctl.loadMore();
-    }
-  }
-
-  Future<void> _onRefresh() async {
-    setState(() {
-      _stalled = false;
-      _hardError = null;
-      _devError = null;
-    });
-    try {
-      await _fetchEventsDirect();
-    } catch (e) {
-      setState(() {
-        _hardError = 'รีเฟรชไม่สำเร็จ: $e';
-      });
-    }
-  }
-
-  Future<void> _fetchEventsDirect() async {
-    setState(() {
-      _devLoading = true;
-      _devError = null;
-    });
-    try {
-      final items = await _db.getEventsFiberList();
-      setState(() {
-        _devItems = items;
-        _devLoading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _devError = e.toString();
-        _devLoading = false;
-      });
-    }
+    _future = _MockEventApi().fetchEvents();
   }
 
   @override
   void dispose() {
-    _cancelLoadGuard();
-    _scroll.removeListener(_maybeLoadMore);
-    _scroll.dispose();
-    _ctl.removeListener(_onCtlChanged);
-    _ctl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onAvatarTap() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfilePage()));
+  }
+
+  Future<void> _openFilterSheet() async {
+    final result = await showModalBottomSheet<FilterSheetResult>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const FilterBottomSheet(
+        loadFilters: mockLoadFilters,
+        initial: FilterSheetResult(facultyIds: {}, clubIds: {}, categoryIds: {}),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _filters = result;
+      _activeFiltersCount = result.facultyIds.length +
+          result.departmentIds.length +
+          result.clubIds.length +
+          result.categoryIds.length +
+          result.rolesIds.length;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: _onRefresh,
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            // Header แอป
-            SliverToBoxAdapter(
-              child: HeaderSection(
-                onAvatarTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ProfilePage()),
-                  );
-                },
-                onSettingsTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ProfilePage()),
-                  );
-                },
-              ),
-            ),
-
-            // แถบค้นหา + ฟิลเตอร์ แบบปักหัว
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _PinnedHeader(
-                minExtentPx: 96,
-                maxExtentPx: 170,
-                child: Container(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  child: AnimatedBuilder(
-                    animation: _ctl,
-                    builder: (_, __) {
-                      return SearchFilterBar(
-                        hintText: 'Search events…',
-                        initialQuery: _ctl.state.query,
-                        chipOptions: const [
-                          FilterOption(id: 'upcoming', label: 'Upcoming', icon: Icons.schedule),
-                          FilterOption(id: 'free', label: 'Free', icon: Icons.money_off),
-                          FilterOption(id: 'popular', label: 'Popular', icon: Icons.trending_up),
-                        ],
-                        selectedChipIds: _ctl.state.chips,
-                        dropdowns: [
-                          DropdownSpec(
-                            id: 'category',
-                            label: 'Category',
-                            items: const [
-                              FilterOption(id: 'all', label: 'All'),
-                              FilterOption(id: 'academic', label: 'Academic'),
-                              FilterOption(id: 'social', label: 'Social'),
-                              FilterOption(id: 'sports', label: 'Sports'),
-                              FilterOption(id: 'career', label: 'Career'),
-                            ],
-                            selectedId: _ctl.state.dropdowns['category'] ?? 'all',
-                          ),
-                          DropdownSpec(
-                            id: 'role',
-                            label: 'Role',
-                            items: const [
-                              FilterOption(id: 'any', label: 'Any'),
-                              FilterOption(id: 'student', label: 'Student'),
-                              FilterOption(id: 'staff', label: 'Staff'),
-                              FilterOption(id: 'admin', label: 'Admin'),
-                            ],
-                            selectedId: _ctl.state.dropdowns['role'] ?? 'any',
-                          ),
-                        ],
-                        onQueryChanged: _ctl.updateQuery,
-                        onQuerySubmitted: _ctl.updateQuery,
-                        onChipsChanged: _ctl.updateChips,
-                        onDropdownChanged: _ctl.updateDropdown,
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-
-            // เนื้อหา
-            // Direct dev render path (JWT-protected /api/event)
-            Builder(builder: (context) {
-              if (_devLoading) {
-                return const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.only(top: 40),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                );
-              }
-
-              if (_devError != null) {
-                return SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
-                    child: Column(
+      backgroundColor: AppColors.bg,
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Column(
+          children: [
+            // ===== Header =====
+            SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Column(
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          'โหลดอีเวนต์ผิดพลาด: $_devError',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.red),
+                        GestureDetector(
+                          onTap: _onAvatarTap,
+                          child: const CircleAvatar(
+                            radius: 20,
+                            backgroundImage: NetworkImage('https://i.pravatar.cc/150?img=3'),
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        FilledButton(onPressed: _onRefresh, child: const Text('ลองใหม่')),
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              'Event Calendar',
+                              style: textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.sage,
+                                height: 1,
+                                letterSpacing: .2,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        Image.asset('assets/images/KU.png', height: 45, fit: BoxFit.contain),
                       ],
                     ),
-                  ),
-                );
-              }
-
-              // กรณีโหลดค้างนานผิดปกติ (fallback guard)
-              if (_stalled) {
-                  return SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
-                      child: Column(
-                        children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 16),
-                          Text(
-                            _hardError ?? 'โหลดช้า กรุณาลองใหม่',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.red),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE6E6E6)),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.search, size: 20, color: Colors.black45),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _searchCtrl,
+                                    textInputAction: TextInputAction.search,
+                                    decoration: const InputDecoration(
+                                      hintText: 'Search events',
+                                      border: InputBorder.none,
+                                      isCollapsed: true,
+                                    ),
+                                    onSubmitted: (_) => setState(() {}),
+                                  ),
+                                ),
+                                if (_searchCtrl.text.isNotEmpty)
+                                  GestureDetector(
+                                    onTap: () {
+                                      _searchCtrl.clear();
+                                      setState(() {});
+                                    },
+                                    child: const Icon(Icons.close_rounded,
+                                        size: 18, color: Colors.black38),
+                                  ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: _onRefresh,
-                            child: const Text('ลองใหม่'),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilterPill(
+                          label: 'filter',
+                          leading: Icons.filter_list,
+                          selected: _activeFiltersCount > 0,
+                          onTap: _openFilterSheet,
+                        ),
+                      ],
                     ),
-                  );
-              }
-
-              final items = _devItems;
-              if (items.isEmpty) {
-                  return SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('No events found'),
-                          const SizedBox(height: 8),
-                          FilledButton(
-                            onPressed: _onRefresh,
-                            child: const Text('รีเฟรช'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-              }
-
-              // ใช้ SliverList + SliverChildBuilderDelegate (ถูกต้องตาม Flutter)
-              return SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) {
-                    if (i == items.length) {
-                      return const SizedBox(height: 16);
-                    }
-                    final e = items[i];
-                    return EventCard(
-                      event: e,
-                      onTap: () {
-                        // TODO: Navigator.push(... EventDetailPage(event: e))
-                      },
-                    );
-                  },
-                  childCount: items.length + 1,
+                  ],
                 ),
-              );
-            }),
+              ),
+            ),
 
-            const SliverToBoxAdapter(child: SizedBox(height: 80)),
+            const SizedBox(height: 8),
+
+            // ===== Content =====
+            Expanded(
+              child: FutureBuilder<List<_EventVM>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snap.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text('Failed to load: ${snap.error}'),
+                      ),
+                    );
+                  }
+
+                  var items = snap.data ?? const <_EventVM>[];
+
+                  final q = _searchCtrl.text.trim().toLowerCase();
+                  if (q.isNotEmpty) {
+                    items = items
+                        .where((vm) =>
+                            vm.event.title.toLowerCase().contains(q) ||
+                            (vm.event.location ?? '').toLowerCase().contains(q))
+                        .toList();
+                  }
+                  if (items.isEmpty) return const Center(child: Text('No events'));
+
+                  // sort by start time ascending (nearest first)
+                  items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
+
+                  // build list: Year -> Month -> Card
+                  final display = <_DisplayItem>[];
+                  int? lastYear;
+                  int? lastMonth;
+                  for (final vm in items) {
+                    final y = vm.event.startTime.year;
+                    final m = vm.event.startTime.month;
+                    if (lastYear != y) {
+                      display.add(_DisplayItem.year(y));
+                      lastYear = y;
+                      lastMonth = null;
+                    }
+                    if (lastMonth != m) {
+                      display.add(_DisplayItem.month(m));
+                      lastMonth = m;
+                    }
+                    display.add(_DisplayItem.card(vm));
+                  }
+
+                  return ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                    itemCount: display.length,
+                    itemBuilder: (context, i) {
+                      final it = display[i];
+                      if (it.year != null) return _YearHeader(year: it.year!);
+                      if (it.month != null) return _MonthHeader(month: it.month!);
+                      return _EventCard(vm: it.vm!);
+                    },
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
@@ -314,29 +233,428 @@ class _EventsPageState extends State<EventsPage> {
   }
 }
 
-// ---- Pinned header delegate (override getters ให้ถูกต้อง) ----
-class _PinnedHeader extends SliverPersistentHeaderDelegate {
-  final double _minExtent;
-  final double _maxExtent;
-  final Widget child;
+class _DisplayItem {
+  final int? year;
+  final int? month;
+  final _EventVM? vm;
+  _DisplayItem.year(this.year)
+      : month = null,
+        vm = null;
+  _DisplayItem.month(this.month)
+      : year = null,
+        vm = null;
+  _DisplayItem.card(this.vm)
+      : year = null,
+        month = null;
+}
 
-  _PinnedHeader({
-    required double minExtentPx,
-    required double maxExtentPx,
-    required this.child,
-  })  : _minExtent = minExtentPx,
-        _maxExtent = maxExtentPx;
+/// Headers
+class _YearHeader extends StatelessWidget {
+  final int year;
+  const _YearHeader({required this.year});
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '$year',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: Colors.black87,
+              ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthHeader extends StatelessWidget {
+  final int month;
+  const _MonthHeader({required this.month});
 
   @override
-  double get minExtent => _minExtent;
+  Widget build(BuildContext context) {
+    final label = _monthShortEn(month).toUpperCase();
+
+    return Padding(
+      // เว้นด้านบน/ขวา/ล่าง ปกติ แต่ด้านซ้ายให้ 0 เพื่อให้ขยับออกได้
+      padding: const EdgeInsets.fromLTRB(0, 10, 8, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        // ขยับป้ายออกจากกรอบ ListView เท่ากับ padding ซ้ายของ ListView (12)
+        child: Transform.translate(
+          offset: const Offset(-12, 0), // <= สำคัญ!
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.sage,
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(14),
+                bottomRight: Radius.circular(14),
+                topLeft: Radius.circular(0),     // ไม่มีขอบบนฝั่งซ้าย
+                bottomLeft: Radius.circular(0),  // ไม่มีขอบล่างฝั่งซ้าย
+              ),
+            ),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: 16,
+                    color: AppColors.deepGreen,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: .4,
+                  ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// ViewModel
+class _EventVM {
+  final AppEvent event;
+  final int joined;
+  final int capacity;
+  const _EventVM(this.event, {this.joined = 0, this.capacity = 0});
+}
+
+/// Card (dynamic) — left date column, image, details (no time line)
+class _EventCard extends StatelessWidget {
+  final _EventVM vm;
+  const _EventCard({required this.vm});
+
+  static const double _imageWidth = 76;
 
   @override
-  double get maxExtent => _maxExtent;
+  Widget build(BuildContext context) {
+    final e = vm.event;
+    final textTheme = Theme.of(context).textTheme;
 
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => child;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => EventDetailPage.fromListItem(event: e)),
+        );
+      },
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        elevation: 0,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ===== Left: Date column (DAY + WEEKDAY) =====
+                SizedBox(
+                  width: 46,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '${e.startTime.day}',
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.black87,
+                          height: 1.0,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _weekdayShortEn(e.startTime.weekday).toUpperCase(),
+                        style: textTheme.labelLarge?.copyWith(
+                          color: Colors.black54,
+                          height: 1.0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
 
-  @override
-  bool shouldRebuild(covariant _PinnedHeader old) =>
-      old.child != child || old._minExtent != _minExtent || old._maxExtent != _maxExtent;
+                // ===== Image (fills card height) =====
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: _imageWidth,
+                    child: (e.imageUrl == null || e.imageUrl!.isEmpty)
+                        ? Container(color: const Color(0xFFEFEFEF))
+                        : SizedBox.expand(
+                            child: Image.network(
+                              e.imageUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  Container(color: const Color(0xFFEFEFEF)),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+
+                // ===== Details (title, date range text, location, attendees) =====
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Title
+                      Text(
+                        e.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Date text (English; no time; compact range)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.event_outlined, size: 16, color: AppColors.sage),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _formatDateRangeDateOnlyEn(e.startTime, e.endTime),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Location
+                      if ((e.location ?? '').isNotEmpty)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.place_outlined, size: 16, color: AppColors.sage),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                e.location!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                              ),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 6),
+
+                      // Attendees line (e.g., 0/230)
+                      Row(
+                        children: [
+                          const Icon(Icons.people_outline, size: 16, color: AppColors.sage),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${vm.joined}/${vm.capacity}',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: Colors.black54,
+                              
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// ===== Mock API =====
+class _MockEventApi {
+  Future<List<_EventVM>> fetchEvents() async {
+    await Future.delayed(const Duration(milliseconds: 700));
+    final now = DateTime.now();
+
+    // หลายเดือนภายในปีเดียว + มีหลายปี
+    final data = <Map<String, dynamic>>[
+      // ปีนี้: Oct
+      {
+        'id': 'e1',
+        'title': 'KU Tech Talk: Flutter for Campus Apps',
+        'description': 'Workshop about UI/UX and architecture for campus systems',
+        'category': 'Academic',
+        'role': 'student',
+        'location': 'CPSK 3rd Floor, Room 301',
+        'startTime': DateTime(now.year, 10, 3, 12).toIso8601String(),
+        'endTime'  : DateTime(now.year, 10, 3, 14).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/flutter-campus/960/540',
+        'organizer': 'CPSK Club',
+        'isFree': true,
+        'likeCount': 42,
+        'commentCount': 9,
+        'joined': 0,
+        'capacity': 230,
+      },
+      // ปีนี้: Oct (multi-day)
+      {
+        'id': 'e2',
+        'title': 'Career Day: Tech & Startups',
+        'description': 'Meet tech companies and resume workshop',
+        'category': 'Career',
+        'role': 'student',
+        'location': 'Exhibition Hall',
+        'startTime': DateTime(now.year, 10, 10, 10).toIso8601String(),
+        'endTime'  : DateTime(now.year, 10, 12, 16).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/career-day/960/540',
+        'organizer': 'KU Career Center',
+        'isFree': true,
+        'likeCount': 67,
+        'commentCount': 12,
+        'joined': 45,
+        'capacity': 150,
+      },
+      // ปีนี้: Nov
+      {
+        'id': 'e3',
+        'title': 'Freshy Night ${now.year}',
+        'description': 'Concert and activities for newcomers',
+        'category': 'Social',
+        'role': 'student',
+        'location': 'Intharajantrasatit Stadium',
+        'startTime': DateTime(now.year, 11, 6, 18).toIso8601String(),
+        'endTime'  : DateTime(now.year, 11, 6, 22).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/freshy-night/960/540',
+        'organizer': 'KU Student Union',
+        'isFree': false,
+        'likeCount': 128,
+        'commentCount': 34,
+        'joined': 120,
+        'capacity': 400,
+      },
+      // ปีนี้: Dec
+      {
+        'id': 'e4',
+        'title': 'Winter Market',
+        'description': 'Local foods, crafts, and music',
+        'category': 'Social',
+        'role': 'student',
+        'location': 'Main Lawn',
+        'startTime': DateTime(now.year, 12, 20, 15).toIso8601String(),
+        'endTime'  : DateTime(now.year, 12, 22, 21).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/winter-market/960/540',
+        'organizer': 'KU Volunteers',
+        'isFree': true,
+        'likeCount': 23,
+        'commentCount': 5,
+        'joined': 60,
+        'capacity': 250,
+      },
+      // ปีหน้า: Jan
+      {
+        'id': 'e5',
+        'title': 'Open House ${now.year + 1}',
+        'description': 'Campus tour and demo classes',
+        'category': 'Campus',
+        'role': 'guest',
+        'location': 'KU Main Gate',
+        'startTime': DateTime(now.year + 1, 1, 12, 9).toIso8601String(),
+        'endTime'  : DateTime(now.year + 1, 1, 15, 15).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/openhouse/960/540',
+        'organizer': 'KU PR',
+        'isFree': true,
+        'likeCount': 5,
+        'commentCount': 1,
+        'joined': 10,
+        'capacity': 100,
+      },
+      // ปีที่แล้ว: Nov
+      {
+        'id': 'e0',
+        'title': 'Alumni Meetup ${now.year - 1}',
+        'description': 'Reunion and networking',
+        'category': 'Social',
+        'role': 'alumni',
+        'location': 'Hall B',
+        'startTime': DateTime(now.year, 11, 28, 17).toIso8601String(),
+        'endTime'  : DateTime(now.year, 11, 28, 21).toIso8601String(),
+        'imageUrl': 'https://picsum.photos/seed/alumni/960/540',
+        'organizer': 'KU Alumni',
+        'isFree': true,
+        'likeCount': 30,
+        'commentCount': 8,
+        'joined': 80,
+        'capacity': 200,
+      },
+    ];
+
+    final events = data.map((m) {
+      return AppEvent(
+        id: m['id'] as String,
+        title: m['title'] as String,
+        description: m['description'] as String?,
+        category: m['category'] as String?,
+        role: m['role'] as String?,
+        location: m['location'] as String?,
+        startTime: DateTime.parse(m['startTime'] as String),
+        endTime: (m['endTime'] != null) ? DateTime.parse(m['endTime'] as String) : null,
+        imageUrl: m['imageUrl'] as String?,
+        organizer: m['organizer'] as String?,
+        isFree: m['isFree'] as bool?,
+        likeCount: m['likeCount'] as int?,
+      );
+    }).toList();
+
+    return [
+      for (final m in data)
+        _EventVM(
+          events.firstWhere((e) => e.id == m['id']),
+          joined: (m['joined'] as num?)?.toInt() ?? 0,
+          capacity: (m['capacity'] as num?)?.toInt() ?? 0,
+        ),
+    ];
+  }
+}
+
+/// ===== Utilities =====
+
+String _monthShortEn(int m) {
+  const names = [
+    '',
+    'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'
+  ];
+  return (m >= 1 && m <= 12) ? names[m] : '';
+}
+
+String _weekdayShortEn(int weekday) {
+  // DateTime.weekday: 1=Mon ... 7=Sun
+  const names = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return (weekday >= 1 && weekday <= 7) ? names[weekday] : '';
+}
+
+// English date only: single day or compact range "3–4 Oct 2025"
+String _formatDateRangeDateOnlyEn(DateTime start, DateTime? end) {
+  if (end == null ||
+      (start.year == end.year &&
+          start.month == end.month &&
+          start.day == end.day)) {
+    return '${start.day} ${_monthShortEn(start.month)} ${start.year}';
+  }
+  if (start.year == end.year && start.month == end.month) {
+    return '${start.day}–${end.day} ${_monthShortEn(start.month)} ${start.year}';
+  }
+  if (start.year == end.year) {
+    return '${start.day} ${_monthShortEn(start.month)} ${start.year} – '
+           '${end.day} ${_monthShortEn(end.month)} ${end.year}';
+  }
+  return '${start.day} ${_monthShortEn(start.month)} ${start.year} – '
+         '${end.day} ${_monthShortEn(end.month)} ${end.year}';
 }

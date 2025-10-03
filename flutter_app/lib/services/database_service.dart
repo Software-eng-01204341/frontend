@@ -28,7 +28,7 @@ class DatabaseService {
   }
 
   Map<String, String> _headers([Map<String, String>? extra]) =>
-      AuthService.I.headers();
+      AuthService.I.headers(extra: extra);
 
   Future<http.Response> _get(Uri uri, {Map<String, String>? extra}) {
     return _client
@@ -232,6 +232,88 @@ class DatabaseService {
       throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
     }
 
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // ---------- Memberships ----------
+  // GET /api/memberships?user=<ref>&active=true|false|all&org_path=/...&position_key=...
+  Future<List<Map<String, dynamic>>> getMembershipsFiber({
+    String? userRef,
+    String active = 'true',
+    String? orgPath,
+    String? positionKey,
+  }) async {
+    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final uri = Uri.parse('$b/api/memberships').replace(queryParameters: {
+      if (userRef != null && userRef.isNotEmpty) 'user': userRef,
+      if (active.isNotEmpty) 'active': active,
+      if (orgPath != null && orgPath.isNotEmpty) 'org_path': orgPath,
+      if (positionKey != null && positionKey.isNotEmpty) 'position_key': positionKey,
+    });
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getMyMembershipsFiber({String active = 'true'}) async {
+    final me = await getMeFiber();
+    final oid = (me['_id'] ?? me['oid'] ?? '').toString();
+    if (oid.isEmpty) return const <Map<String, dynamic>>[];
+    return getMembershipsFiber(userRef: oid, active: active);
+  }
+
+  // ---------- Org units ----------
+  // GET /api/org/units/tree?start=&depth=&lang=
+  Future<List<Map<String, dynamic>>> getOrgTreeFiber({String? start, int? depth, String? lang}) async {
+    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final qp = <String, String>{};
+    if (start != null && start.isNotEmpty) qp['start'] = start;
+    if (depth != null && depth > 0) qp['depth'] = '$depth';
+    if (lang != null && lang.isNotEmpty) qp['lang'] = lang;
+    final uri = Uri.parse('$b/api/org/units/tree').replace(queryParameters: qp);
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // ---------- Posts (Fiber) ----------
+  // POST /api/posts
+  Future<Map<String, dynamic>> createPostFiber({
+    required String uid,
+    required String name,
+    required String username,
+    required String message,
+    Map<String, dynamic>? postedAs, // { org_path, position_key, label? }
+    Map<String, dynamic>? visibility, // { access, audience? }
+    String? orgOfContent,
+    String? status,
+  }) async {
+    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final uri = Uri.parse('$b/api/posts');
+    final body = <String, dynamic>{
+      'uid': uid,
+      'name': name,
+      'username': username,
+      'message': message,
+      if (postedAs != null) 'posted_as': postedAs,
+      if (visibility != null) 'visibility': visibility,
+      if (orgOfContent != null && orgOfContent.isNotEmpty) 'org_of_content': orgOfContent,
+      if (status != null && status.isNotEmpty) 'status': status,
+    };
+    final res = await _client
+        .post(uri, headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}), body: jsonEncode(body))
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 201) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
