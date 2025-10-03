@@ -26,11 +26,10 @@ class _HomePageState extends State<HomePage> {
 
   late final DatabaseService _db = DatabaseService(baseUrl: _defaultBaseUrl);
 
-  // FIX: ต้องเริ่ม false ไม่งั้นโหลดรอบแรกจะไม่เริ่ม
+  // โหลดรอบแรก
   bool _loading = false;
   bool _fetchingMore = false;
   String? _nextCursor;
-  String? _error;
 
   List<Post> _posts = [];
 
@@ -51,7 +50,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _loadFirstPage();                 // โหลดรอบแรกจะวิ่งจริง เพราะ _loading=false
+    _loadFirstPage();
     _scroll.addListener(_maybeLoadMore);
   }
 
@@ -67,7 +66,6 @@ class _HomePageState extends State<HomePage> {
     if (_loading) return;
     setState(() {
       _loading = true;
-      _error = null;
     });
 
     final sort = _chipIds.contains('liked') ? 'liked' : 'recent';
@@ -87,23 +85,22 @@ class _HomePageState extends State<HomePage> {
         _posts = page.items;
         _nextCursor = page.nextCursor;
 
-        // init ตัวเลขจากโหลดรอบนี้
         for (final p in _posts) {
           _likeCounts[p.id] = p.likeCount;
           _commentCounts[p.id] = p.comment;
         }
       });
     } catch (e, st) {
+      // 🔇 เงียบเมื่อ error: ไม่ตั้งค่า error/ไม่โชว์การ์ด
       debugPrint('getPosts error: $e\n$st');
       if (!mounted) return;
       setState(() {
-        _posts = [];
+        _posts = [];         // แสดง mock ด้านล่างแทน
         _nextCursor = null;
-        _error = e.toString();
       });
     } finally {
       if (!mounted) return;
-      setState(() => _loading = false); // ปิดโหลดเสมอ
+      setState(() => _loading = false);
     }
   }
 
@@ -134,9 +131,9 @@ class _HomePageState extends State<HomePage> {
         }
       });
     } catch (e, st) {
-      debugPrint('loadMore error: $e\n$st');
+      debugPrint('loadMore error: $e\n$st'); // 🔇 เงียบ
       if (!mounted) return;
-      _showSnack('Failed to load more');
+      // ไม่ขึ้นสแน็กบาร์/การ์ด
     } finally {
       if (!mounted) return;
       setState(() => _fetchingMore = false);
@@ -177,196 +174,169 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // ---------- UI ----------
-  void _showSnack(String msg) {
-    final m = ScaffoldMessenger.maybeOf(context);
-    m?.hideCurrentSnackBar();
-    m?.showSnackBar(
-      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
-    );
-  }
-
   // ---------------------- MOCK (DB-shape) ----------------------
   final List<Map<String, dynamic>> mockPostDocs = [
-  {
-    '_id': 'p101',
-    'user_id': 'u101',
-    'profile_pic': 'assets/mock/avatar1.png',
-    'username': 'fernfern05',
-    'category': 'announcement',
-    'message': 'ชวนไปงาน comsampan เสาร์นี้ มีบูธกิจกรรมและเวิร์กชอป #cpsk',
-    // ทั้งรูป + วิดีโอ
-    'picture': 'https://images.pexels.com/photos/3861958/pexels-photo-3861958.jpeg?auto=compress&cs=tinysrgb&w=800',
-    'video': 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4',
-    'like_count': 18,
-    'comment': 4,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-07T13:40:00Z',
-  },
-  {
-    '_id': 'p102',
-    'user_id': 'u102',
-    'profile_pic': 'assets/mock/avatar2.png',
-    'username': 'study_buddy',
-    'category': 'study',
-    'message': 'รวมทีมอ่านมิดเทอม วิชา Data Structure คืนนี้ที่ห้องสมุดชั้น 3',
-    // รูปแนวนอน 16:9
-    'picture': 'https://picsum.photos/seed/ds-midterm/1280/720',
-    'like_count': 12,
-    'comment': 3,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-06T18:10:00Z',
-  },
-  {
-    '_id': 'p103',
-    'user_id': 'u103',
-    'profile_pic': 'assets/mock/avatar3.png',
-    'username': 'market_mint',
-    'category': 'market',
-    'message': 'ปล่อย iPad Gen9 สภาพดี แถมเคส #ตลาดนัดKU',
-    'like_count': 27,
-    'comment': 6,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-05T10:05:00Z',
-  },
-  {
-    '_id': 'p104',
-    'user_id': 'u104',
-    'profile_pic': 'assets/mock/avatar4.png',
-    'username': 'lostnfound',
-    'category': 'lost-found',
-    'message': 'เก็บบัตรนิสิตได้ที่หน้าอาคารเรียนรวม รหัสขึ้นต้น 66xxxx',
-    // ไม่มีสื่อ
-    'like_count': 5,
-    'comment': 1,
-    'author_roles': ['staff'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-04T07:55:00Z',
-  },
-  {
-    '_id': 'p105',
-    'user_id': 'u105',
-    'profile_pic': 'assets/mock/avatar5.png',
-    'username': 'coding_club',
-    'category': 'club',
-    'message': 'รับสมัครสมาชิกชมรม Coding รุ่นที่ 5 มีเวิร์กชอปฟรีทุกสัปดาห์',
-    'like_count': 34,
-    'comment': 9,
-    'author_roles': ['student'],
-    'visibility_roles': ['student_only'],
-    'time_stamp': '2025-09-03T12:30:00Z',
-  },
-  {
-    '_id': 'p106',
-    'user_id': 'u106',
-    'profile_pic': 'assets/mock/avatar6.png',
-    'username': 'ku_event',
-    'category': 'event',
-    'message': 'บรรยากาศงานกีฬาเฟรชชี่ สนุกมาก!',
-    // รูปพาโนรามาแนวกว้าง
-    'picture': 'https://picsum.photos/seed/panorama-ku/1200/400',
-    'like_count': 21,
-    'comment': 2,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-02T15:20:00Z',
-  },
-  {
-    '_id': 'p107',
-    'user_id': 'u107',
-    'profile_pic': 'assets/mock/avatar7.png',
-    'username': 'help_me',
-    'category': 'qa',
-    'message': 'ใครผ่านวิชา OS แล้วมีโน้ตแนะนำไหมครับ 🙏',
-    'like_count': 8,
-    'comment': 5,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-09-01T20:45:00Z',
-  },
-  {
-    '_id': 'p108',
-    'user_id': 'u108',
-    'profile_pic': 'assets/mock/avatar8.png',
-    'username': 'meme_lab',
-    'category': 'meme',
-    'message': 'เมื่ออาจารย์บอก “ควิซสั้น ๆ” แต่สไลด์ 120 หน้า 😂',
-    'picture': 'https://picsum.photos/seed/meme-quiz/900/900',
-    'like_count': 56,
-    'comment': 11,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-08-31T11:00:00Z',
-  },
-  {
-    '_id': 'p109',
-    'user_id': 'u109',
-    'profile_pic': 'assets/mock/avatar9.png',
-    'username': 'home_seek',
-    'category': 'housing',
-    'message': 'หอพักแถวประตูงามวงศ์วาน ห้องว่างเดือนหน้า ติดต่อ DM',
-    // หลายรูป (คละสัดส่วน)
-    'images': [
-      'https://picsum.photos/seed/dorm1/1000/700',
-      'https://picsum.photos/seed/dorm2/800/1200',
-      'https://picsum.photos/seed/dorm3/1200/800',
-    ],
-    'like_count': 14,
-    'comment': 3,
-    'author_roles': ['student'],
-    'visibility_roles': ['public'],
-    'time_stamp': '2025-08-30T09:15:00Z',
-  },
-  {
-    '_id': 'p110',
-    'user_id': 'u110',
-    'profile_pic': 'assets/mock/avatar10.png',
-    'username': 'career_center',
-    'category': 'job',
-    'message': 'รับสมัคร TA วิชา Programming Lab ชม.ละ 120 มีใบประกาศนียบัตร',
-    'video': 'assets/mock/ta_recruit.mp4',
-    'like_count': 19,
-    'comment': 7,
-    'author_roles': ['staff'],
-    'visibility_roles': ['student_only'],
-    'time_stamp': '2025-08-29T08:00:00Z',
-  },
-];
-
+    {
+      '_id': 'p101',
+      'user_id': 'u101',
+      'profile_pic': 'assets/mock/avatar1.png',
+      'username': 'fernfern05',
+      'category': 'announcement',
+      'message':
+          'ชวนไปงาน comsampan เสาร์นี้ มีบูธกิจกรรมและเวิร์กชอป #cpsk',
+      'picture':
+          'https://images.pexels.com/photos/3861958/pexels-photo-3861958.jpeg?auto=compress&cs=tinysrgb&w=800',
+      'video': 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4',
+      'like_count': 18,
+      'comment': 4,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-07T13:40:00Z',
+    },
+    {
+      '_id': 'p102',
+      'user_id': 'u102',
+      'profile_pic': 'assets/mock/avatar2.png',
+      'username': 'study_buddy',
+      'category': 'study',
+      'message':
+          'รวมทีมอ่านมิดเทอม วิชา Data Structure คืนนี้ที่ห้องสมุดชั้น 3',
+      'picture': 'https://picsum.photos/seed/ds-midterm/1280/720',
+      'like_count': 12,
+      'comment': 3,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-06T18:10:00Z',
+    },
+    {
+      '_id': 'p103',
+      'user_id': 'u103',
+      'profile_pic': 'assets/mock/avatar3.png',
+      'username': 'market_mint',
+      'category': 'market',
+      'message': 'ปล่อย iPad Gen9 สภาพดี แถมเคส #ตลาดนัดKU',
+      'like_count': 27,
+      'comment': 6,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-05T10:05:00Z',
+    },
+    {
+      '_id': 'p104',
+      'user_id': 'u104',
+      'profile_pic': 'assets/mock/avatar4.png',
+      'username': 'lostnfound',
+      'category': 'lost-found',
+      'message':
+          'เก็บบัตรนิสิตได้ที่หน้าอาคารเรียนรวม รหัสขึ้นต้น 66xxxx',
+      'like_count': 5,
+      'comment': 1,
+      'author_roles': ['staff'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-04T07:55:00Z',
+    },
+    {
+      '_id': 'p105',
+      'user_id': 'u105',
+      'profile_pic': 'assets/mock/avatar5.png',
+      'username': 'coding_club',
+      'category': 'club',
+      'message':
+          'รับสมัครสมาชิกชมรม Coding รุ่นที่ 5 มีเวิร์กชอปฟรีทุกสัปดาห์',
+      'like_count': 34,
+      'comment': 9,
+      'author_roles': ['student'],
+      'visibility_roles': ['student_only'],
+      'time_stamp': '2025-09-03T12:30:00Z',
+    },
+    {
+      '_id': 'p106',
+      'user_id': 'u106',
+      'profile_pic': 'assets/mock/avatar6.png',
+      'username': 'ku_event',
+      'category': 'event',
+      'message': 'บรรยากาศงานกีฬาเฟรชชี่ สนุกมาก!',
+      'picture': 'https://picsum.photos/seed/panorama-ku/1200/400',
+      'like_count': 21,
+      'comment': 2,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-02T15:20:00Z',
+    },
+    {
+      '_id': 'p107',
+      'user_id': 'u107',
+      'profile_pic': 'assets/mock/avatar7.png',
+      'username': 'help_me',
+      'category': 'qa',
+      'message': 'ใครผ่านวิชา OS แล้วมีโน้ตแนะนำไหมครับ 🙏',
+      'like_count': 8,
+      'comment': 5,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-09-01T20:45:00Z',
+    },
+    {
+      '_id': 'p108',
+      'user_id': 'u108',
+      'profile_pic': 'assets/mock/avatar8.png',
+      'username': 'meme_lab',
+      'category': 'meme',
+      'message':
+          'เมื่ออาจารย์บอก “ควิซสั้น ๆ” แต่สไลด์ 120 หน้า 😂',
+      'picture': 'https://picsum.photos/seed/meme-quiz/900/900',
+      'like_count': 56,
+      'comment': 11,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-08-31T11:00:00Z',
+    },
+    {
+      '_id': 'p109',
+      'user_id': 'u109',
+      'profile_pic': 'assets/mock/avatar9.png',
+      'username': 'home_seek',
+      'category': 'housing',
+      'message':
+          'หอพักแถวประตูงามวงศ์วาน ห้องว่างเดือนหน้า ติดต่อ DM',
+      'images': [
+        'https://picsum.photos/seed/dorm1/1000/700',
+        'https://picsum.photos/seed/dorm2/800/1200',
+        'https://picsum.photos/seed/dorm3/1200/800',
+      ],
+      'like_count': 14,
+      'comment': 3,
+      'author_roles': ['student'],
+      'visibility_roles': ['public'],
+      'time_stamp': '2025-08-30T09:15:00Z',
+    },
+    {
+      '_id': 'p110',
+      'user_id': 'u110',
+      'profile_pic': 'assets/mock/avatar10.png',
+      'username': 'career_center',
+      'category': 'job',
+      'message':
+          'รับสมัคร TA วิชา Programming Lab ชม.ละ 120 มีใบประกาศนียบัตร',
+      'video': 'assets/mock/ta_recruit.mp4',
+      'like_count': 19,
+      'comment': 7,
+      'author_roles': ['staff'],
+      'visibility_roles': ['student_only'],
+      'time_stamp': '2025-08-29T08:00:00Z',
+    },
+  ];
 
   late final List<Post> mockPostsUi =
       mockPostDocs.map((j) => Post.fromJson(j)).toList();
 
   Widget _buildEmptyBody() {
+    // 🔇 ไม่มีการ์ด error อีกแล้ว — แสดง mock feed เงียบ ๆ
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_error != null)
-            Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    const Text('โหลดข้อมูลไม่สำเร็จ'),
-                    const SizedBox(height: 8),
-                    Text(
-                      _error!,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Colors.red),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton(onPressed: _onRefresh, child: const Text('ลองใหม่')),
-                  ],
-                ),
-              ),
-            ),
           ...mockPostsUi.map((p) {
             final liked = _likedIds.contains(p.id);
             final likes = _likeCounts[p.id] ?? p.likeCount;

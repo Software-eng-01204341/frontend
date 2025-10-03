@@ -392,16 +392,6 @@ class _AllergiesPageState extends State<AllergiesPage> {
             ),
           ),
         ),
-        bottomNavigationBar: BottomDockNav(
-          index: -1,
-          onTap: (i) => _onDockTap(context, i),
-          items: const [
-            BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-            BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-            BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-            BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-          ],
-        ),
       ),
     );
   }

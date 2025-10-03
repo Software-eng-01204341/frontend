@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-
 import '../../components/app_colors.dart';
 import '../../models/event.dart';
 
@@ -11,8 +10,6 @@ import '../../components/filter_pill.dart';
 import '../../components/filter_sheet.dart';
 import '../profile/profile_page.dart';
 import 'event_details_page.dart';
-import '../../models/event.dart'; // ใช้ AppEvent
-import 'event_details_page.dart'; // ← ไปหน้า detail (มี EventDetailPage + EventDaySchedule)
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -326,7 +323,6 @@ class _EventVM {
 }
 
 /// Card (dynamic) — left date column, image, details (no time line)
-/// การ์ดอีเวนต์ (กดแล้วไปหน้า EventDetailPage)
 class _EventCard extends StatelessWidget {
   final _EventVM vm;
   const _EventCard({required this.vm});
@@ -401,79 +397,6 @@ class _EventCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: () {
-        // ===== Mock schedules หลายวัน/หลายเวลา (ยืดหยุ่นได้ต่อ event) =====
-        // ใส่ตัวอย่างให้ e1: 3 วัน เวลาต่างกัน
-        List<EventDaySchedule>? schedules;
-        if (e.id == 'e1') {
-          final now = DateTime.now();
-          final base = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
-
-          schedules = [
-            // Day 1: พรุ่งนี้ 19:00 – 21:00
-            EventDaySchedule(
-              date: base,
-              startTime: DateTime(base.year, base.month, base.day, 19, 00),
-              endTime:   DateTime(base.year, base.month, base.day, 21, 00),
-            ),
-            // Day 2: อีก 2 วันถัดไป 13:30 – 16:15
-            EventDaySchedule(
-              date: base.add(const Duration(days: 2)),
-              startTime: DateTime(base.year, base.month, base.day + 2, 13, 30),
-              endTime:   DateTime(base.year, base.month, base.day + 2, 16, 15),
-            ),
-            // Day 3: อีก 3 วันถัดไป 09:00 – 12:00
-            EventDaySchedule(
-              date: base.add(const Duration(days: 3)),
-              startTime: DateTime(base.year, base.month, base.day + 3, 9, 00),
-              endTime:   DateTime(base.year, base.month, base.day + 3, 12, 00),
-            ),
-          ];
-        }
-        // ถ้าอยากให้ e2/e3 มีหลายวันด้วย ให้เพิ่มเงื่อนไขแบบเดียวกันนี้ได้
-
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => EventDetailPage.fromListItem(
-              event: vm.event,
-              commentCount: vm.commentCount, // รองรับพารามิเตอร์นี้
-              schedules: schedules,          // ถ้า null จะ fallback เป็นวันเดียวจาก start/end
-              showViewMap: false,
-              // overrideMode: EventRegMode.requestToJoin, // ถ้าต้องการบังคับโหมดจากตรงนี้
-            ),
-          ),
-        );
-      },
-      child: Card(
-        margin: const EdgeInsets.only(bottom: 12),
-        elevation: 0,
-        color: AppColors.cardGrey,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ซ้าย: รูปโปสเตอร์
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 66,
-                  height: 66,
-                  child: (e.imageUrl == null || e.imageUrl!.isEmpty)
-                      ? Container(color: const Color(0xFFEFEFEF))
-                      : Image.network(
-                          e.imageUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              Container(color: const Color(0xFFEFEFEF)),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 12),
 
                 // ===== Details (title, date range text, location, attendees) =====
                 Expanded(
@@ -491,39 +414,6 @@ class _EventCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-              // ขวา: รายละเอียด
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // หมวดหมู่/ฟรี/ผู้จัด
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        if ((e.category ?? '').isNotEmpty)
-                          _CategoryChip(label: e.category!),
-                        if (e.isFree == true)
-                          const _PlainChip(
-                              icon: Icons.local_offer_outlined, label: 'Free'),
-                        if ((e.organizer ?? '').isNotEmpty)
-                          _PlainChip(
-                              icon: Icons.badge_outlined, label: e.organizer!),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    // ชื่ออีเวนต์
-                    Text(
-                      e.title,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.deepGreen,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 8),
 
                       // Date text (English; no time; compact range)
                       Row(
@@ -542,23 +432,6 @@ class _EventCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 6),
-                    // วันเวลา
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.event, size: 18, color: Colors.black54),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _formatDateRange(e.startTime, e.endTime),
-                            style: textTheme.bodyMedium?.copyWith(color: Colors.black87),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
 
                       // Location
                       if ((e.location ?? '').isNotEmpty)
@@ -600,113 +473,6 @@ class _EventCard extends StatelessWidget {
             ),
           ),
         ),
-                    // สถานที่
-                    if ((e.location ?? '').isNotEmpty) ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.place_outlined, size: 18, color: Colors.black54),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              e.location!,
-                              style: textTheme.bodyMedium?.copyWith(color: Colors.black87),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-
-                    // ไลก์/คอมเมนต์ + ลูกศร
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(
-                        children: [
-                          _IconStat(icon: Icons.favorite_border, value: e.likeCount ?? 0),
-                          const SizedBox(width: 16),
-                          _IconStat(icon: Icons.chat_bubble_outline, value: vm.commentCount),
-                          const Spacer(),
-                          const Icon(Icons.arrow_forward_ios, size: 16),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IconStat extends StatelessWidget {
-  final IconData icon;
-  final int value;
-  const _IconStat({required this.icon, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: Colors.black54),
-        const SizedBox(width: 6),
-        Text('$value', style: Theme.of(context).textTheme.bodyMedium),
-      ],
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  final String label;
-  const _CategoryChip({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.chipGrey,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AppColors.deepGreen,
-            ),
-      ),
-    );
-  }
-}
-
-class _PlainChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  const _PlainChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF2F2F2),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: Colors.black87),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ],
       ),
     );
   }
@@ -731,11 +497,8 @@ class _MockEventApi {
         'startTime': DateTime(now.year, 10, 3, 12).toIso8601String(),
         'endTime'  : DateTime(now.year, 10, 3, 14).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/flutter-campus/960/540',
-        'startTime': now.add(const Duration(days: 1)).toIso8601String(),
-        'endTime': now.add(const Duration(days: 1, hours: 2)).toIso8601String(),
-        'imageUrl': 'https://picsum.photos/seed/flutter-campus/960/540',
         'organizer': 'CPSK Club',
-        'isFree': true, // ฟรี => registerNow
+        'isFree': true,
         'likeCount': 42,
         'commentCount': 9,
         'joined': 0,
@@ -771,7 +534,7 @@ class _MockEventApi {
         'endTime'  : DateTime(now.year, 11, 6, 22).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/freshy-night/960/540',
         'organizer': 'KU Student Union',
-        'isFree': false, // ไม่ฟรี => requestToJoin (default)
+        'isFree': false,
         'likeCount': 128,
         'commentCount': 34,
         'joined': 120,
@@ -857,11 +620,6 @@ class _MockEventApi {
           joined: (m['joined'] as num?)?.toInt() ?? 0,
           capacity: (m['capacity'] as num?)?.toInt() ?? 0,
         ),
-      for (final e in events)
-        _EventVM(
-          e,
-          commentCount: (data.firstWhere((m) => m['id'] == e.id)['commentCount'] as int?) ?? 0,
-        ),
     ];
   }
 }
@@ -869,51 +627,9 @@ class _MockEventApi {
 /// ===== Utilities =====
 
 String _monthShortEn(int m) {
-String _formatDateRange(DateTime start, DateTime? end) {
-  final sameDay = end != null &&
-      start.year == end.year &&
-      start.month == end.month &&
-      start.day == end.day;
-
-  final dayPart = '${start.day} ${_thaiMonthShort(start.month)} ${start.year}';
-  final timeStart = _hhmm(start);
-
-  if (end == null) return '$dayPart เวลา $timeStart';
-
-  if (sameDay) {
-    final timeEnd = _hhmm(end);
-    return '$dayPart เวลา $timeStart – $timeEnd';
-  }
-
-  final dayPartEnd = '${end!.day} ${_thaiMonthShort(end.month)} ${end.year}';
-  final timeEnd = _hhmm(end);
-  return '$dayPart เวลา $timeStart – $dayPartEnd $timeEnd';
-}
-
-String _hhmm(DateTime dt) {
-  final h = dt.hour.toString().padLeft(2, '0');
-  final m = dt.minute.toString().padLeft(2, '0');
-  return '$h:$m';
-}
-
-/// ฟังก์ชันนี้ถูกเพิ่มเข้ามาเพื่อแก้ error: _thaiMonthShort not defined
-String _thaiMonthShort(int m) {
   const names = [
     '',
     'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'
-    '',
-    'ม.ค.',
-    'ก.พ.',
-    'มี.ค.',
-    'เม.ย.',
-    'พ.ค.',
-    'มิ.ย.',
-    'ก.ค.',
-    'ส.ค.',
-    'ก.ย.',
-    'ต.ค.',
-    'พ.ย.',
-    'ธ.ค.'
   ];
   return (m >= 1 && m <= 12) ? names[m] : '';
 }
