@@ -5,5 +5,6 @@ class AppColors {
   static const deepGreen = Color(0xFF1F3A2E); // icons / text accent
   static const chipGrey = Color(0xFFEDEDED);  // filter chip
   static const cardGrey = Color.fromARGB(255, 253, 251, 251);  // post card bg
+  static const cardGrey = Color(0xFF);  // post card bg
   static const bg = Color(0xFFF6F6F2);        // page background
 }

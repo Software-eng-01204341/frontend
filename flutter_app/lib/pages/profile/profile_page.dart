@@ -5,9 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import '../../components/bottom_nav.dart';
 import '../app_shell.dart';
-import 'personal_info.dart';
 import '../home_page.dart';
-import 'change_username_page.dart';
+import 'role_page.dart';
+import 'allergies.dart';
 
 /// ------------------------------
 /// Data models & Mock API
@@ -15,6 +15,9 @@ import 'change_username_page.dart';
 class Profile {
   final String id;
   final String username;
+  final String phoneNumber;
+  final String firstName;
+  final String lastName;
   final String name;
   final String email;
   final String avatarUrl;
@@ -23,6 +26,9 @@ class Profile {
   const Profile({
     required this.id,
     required this.username,
+    required this.phoneNumber,
+    required this.firstName,
+    required this.lastName,
     required this.name,
     required this.email,
     required this.avatarUrl,
@@ -34,6 +40,8 @@ class ProfileApi {
   static String _myAvatarUrl =
       'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop';
   static Uint8List? _myAvatarBytes; // เก็บรูปจากเครื่องที่อัปโหลด (mock)
+  static String _myUsername = 'dek_tumtim';
+  static String _myPhoneNumber = '+66 81 234 5678';
 
   static const List<String> sampleAvatars = [
     'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop',
@@ -44,6 +52,10 @@ class ProfileApi {
     'https://images.unsplash.com/photo-1541534401786-2077eed87a74?q=80&w=800&auto=format&fit=crop',
   ];
 
+  // --- Allergies storage (mock) ---
+  static List<String> _foodAllergies = <String>['Peanut', 'Shrimp'];
+  static List<String> _healthAllergies = <String>['Asthma'];
+
   /// จำลองการเรียก API เพื่อดึงโปรไฟล์ผู้ใช้ (ถ้า userId == null คือโปรไฟล์ของฉัน)
   static Future<Profile> fetchProfile({String? userId}) async {
     await Future.delayed(const Duration(milliseconds: 800));
@@ -52,7 +64,10 @@ class ProfileApi {
       // โปรไฟล์ของผู้ใช้อื่น (mock)
       return Profile(
         id: userId,
-        username: 'guest_${userId.substring(0, userId.length.clamp(0, 6))}',
+        username: 'guest_${userId.substring(0, userId.length > 6 ? 6 : userId.length)}',
+        phoneNumber: '—',
+        firstName: 'Guest',
+        lastName: 'User',
         name: 'Guest User',
         email: 'guest.${userId}@example.com',
         avatarUrl:
@@ -63,7 +78,10 @@ class ProfileApi {
     // โปรไฟล์ของฉัน (mock)
     return Profile(
       id: 'me',
-      username: 'dek_tumtim',
+      username: _myUsername,
+      phoneNumber: _myPhoneNumber,
+      firstName: 'Dekyingtumtim',
+      lastName: 'NaUniCom',
       name: 'Dekyingtumtim NaUniCom',
       email: 'tumtim@ku.th',
       avatarUrl: _myAvatarBytes == null ? _myAvatarUrl : '',
@@ -80,6 +98,57 @@ class ProfileApi {
   static Future<void> updateMyAvatarBytes(Uint8List bytes) async {
     await Future.delayed(const Duration(milliseconds: 600));
     _myAvatarBytes = bytes;
+  }
+
+  static Future<void> updateMyUsername(String newUsername) async {
+    await Future.delayed(const Duration(milliseconds: 600));
+    _myUsername = newUsername.trim();
+  }
+
+  static Future<void> updateMyPhoneNumber(String newPhone) async {
+    await Future.delayed(const Duration(milliseconds: 600));
+    _myPhoneNumber = newPhone.trim();
+  }
+  // --- Allergies Mock API ---
+  static Future<Map<String, List<String>>> fetchAllergies() async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return {
+      'food': List<String>.from(_foodAllergies),
+      'conditions': List<String>.from(_healthAllergies),
+    };
+  }
+
+  static Future<void> updateAllergies({
+    required List<String> foods,
+    required List<String> conditions,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    _foodAllergies = List<String>.from(foods);
+    _healthAllergies = List<String>.from(conditions);
+  }
+
+  static Future<void> addFoodAllergy(String item) async {
+    final t = item.trim();
+    if (t.isEmpty) return;
+    await Future.delayed(const Duration(milliseconds: 150));
+    if (!_foodAllergies.contains(t)) _foodAllergies.add(t);
+  }
+
+  static Future<void> removeFoodAllergy(String item) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    _foodAllergies.remove(item);
+  }
+
+  static Future<void> addHealthAllergy(String item) async {
+    final t = item.trim();
+    if (t.isEmpty) return;
+    await Future.delayed(const Duration(milliseconds: 150));
+    if (!_healthAllergies.contains(t)) _healthAllergies.add(t);
+  }
+
+  static Future<void> removeHealthAllergy(String item) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    _healthAllergies.remove(item);
   }
 }
 
@@ -105,19 +174,282 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
+  @override
+  void initState() {
+    _future = ProfileApi.fetchProfile(userId: widget.userId);
+    super.initState();
+  }
+  ImageProvider<Object>? _avatarProvider(Profile profile, String displayAvatar) {
+    if (profile.avatarBytes != null) {
+      return MemoryImage(profile.avatarBytes!);
+    }
+    if (displayAvatar.isNotEmpty) {
+      return NetworkImage(displayAvatar);
+    }
+    return null;
+  }
   late Future<Profile> _future;
+
+  final _usernameReg = RegExp(r'^[a-zA-Z0-9_]{3,20}$');
+  final _phoneReg = RegExp(r'^[+0-9()\-\s]{6,20}$');
+  bool _isValidPhone(String v) => _phoneReg.hasMatch(v.trim());
+
+  Future<void> _editUsername(String current) async {
+    final ctrl = TextEditingController(text: current);
+    String? error;
+
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setState) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Center(
+                child: Container(
+                  width: MediaQuery.of(ctx).size.width * 0.85,
+                  margin: const EdgeInsets.symmetric(vertical: 40),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'Change username',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          hintText: 'your username',
+                          filled: true,
+                          fillColor: Color(0xFFF6F6F6),
+                          contentPadding: EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                            borderSide: BorderSide(color: Colors.black26),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                            borderSide: BorderSide(color: Colors.black87, width: 1.2),
+                          ),
+                          errorText: error,
+                        ),
+                        onChanged: (v) {
+                          setState(() {
+                            error = null;
+                          });
+                        },
+                        onSubmitted: (v) async {
+                          final nv = v.trim();
+                          if (nv.isNotEmpty && nv != current) {
+                            await ProfileApi.updateMyUsername(nv);
+                            if (context.mounted) Navigator.pop(ctx, nv);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Colors.black54),
+                              foregroundColor: Colors.black87,
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('Cancel'),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.black87,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: (ctrl.text.trim().isNotEmpty && ctrl.text.trim() != current)
+                                ? () async {
+                                    final nv = ctrl.text.trim();
+                                    await ProfileApi.updateMyUsername(nv);
+                                    if (context.mounted) Navigator.pop(ctx, nv);
+                                  }
+                                : null,
+                            child: const Text('Save'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (result != null && result.isNotEmpty && result != current) {
+      if (!mounted) return;
+      setState(() {
+        _future = ProfileApi.fetchProfile(userId: widget.userId);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Username updated')),
+      );
+    }
+  }
+
+  Future<void> _editPhoneNumber(String current) async {
+    final ctrl = TextEditingController(text: current);
+    String? error;
+
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setState) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Center(
+                child: Container(
+                  width: MediaQuery.of(ctx).size.width * 0.85,
+                  margin: const EdgeInsets.symmetric(vertical: 40),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'Change phone number',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          hintText: '+66 8x xxx xxxx',
+                          filled: true,
+                          fillColor: Color(0xFFF6F6F6),
+                          contentPadding: EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                            borderSide: BorderSide(color: Colors.black26),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                            borderSide: BorderSide(color: Colors.black87, width: 1.2),
+                          ),
+                          errorText: error,
+                        ),
+                        onChanged: (v) {
+                          setState(() { error = null; });
+                        },
+                        onSubmitted: (v) async {
+                          final nv = v.trim();
+                          if (_isValidPhone(nv) && nv != current) {
+                            await ProfileApi.updateMyPhoneNumber(nv);
+                            if (context.mounted) Navigator.pop(ctx, nv);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Colors.black54),
+                              foregroundColor: Colors.black87,
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('Cancel'),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.black87,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: (_isValidPhone(ctrl.text.trim()) && ctrl.text.trim() != current)
+                                ? () async {
+                                    final nv = ctrl.text.trim();
+                                    await ProfileApi.updateMyPhoneNumber(nv);
+                                    if (context.mounted) Navigator.pop(ctx, nv);
+                                  }
+                                : null,
+                            child: const Text('Save'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (result != null && result.isNotEmpty && result != current) {
+      if (!mounted) return;
+      setState(() { _future = ProfileApi.fetchProfile(userId: widget.userId); });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Phone number updated')),
+      );
+    }
+  }
 
   void _onDockTap(BuildContext context, int index) {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (context) => AppShell(initialIndex: index)),
     );
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _future = ProfileApi.fetchProfile(userId: widget.userId);
   }
 
   Future<void> _changePhoto() async {
@@ -249,7 +581,7 @@ class _ProfilePageState extends State<ProfilePage> {
           'Profile',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: Color(0xFF006400),
+            color: Colors.black,
           ),
         ),
         backgroundColor: Colors.white,
@@ -258,14 +590,11 @@ class _ProfilePageState extends State<ProfilePage> {
         iconTheme: const IconThemeData(color: Colors.black),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () async {
-            // 1) ลอง pop ใน navigator ปัจจุบันก่อน
-            if (await Navigator.of(context).maybePop()) return;
-
-            // 2) ถ้าไม่มีอะไรให้ pop ในชั้นนี้ ลองที่ root navigator
-            await Navigator.of(context, rootNavigator: true).maybePop();
-            // ถ้าอันนี้ก็ false เหมือนกัน แปลว่าไม่มีหน้าไหนก่อนหน้าแล้ว
-            // (เช่นมาจาก deep link) — ไม่ต้องทำอะไรต่อก็ได้
+          onPressed: () {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const HomePage()),
+            );
           },
         ),
       ),
@@ -299,18 +628,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
           final profile = snapshot.data!;
 
-          // ให้ค่าจาก initial* เป็น fallback หาก mock ไม่มีค่า (เผื่อกรณีต่อ API จริงแล้วบาง field ว่าง)
-          final displayName = (profile.name.isNotEmpty
-                  ? profile.name
-                  : (widget.initialName ?? '—'))
-              .trim();
-          final displayUsername = (profile.username.isNotEmpty
-                  ? profile.username
-                  : (widget.initialUsername ?? '—'))
-              .trim();
-          final displayAvatar = profile.avatarUrl.isNotEmpty
-              ? profile.avatarUrl
-              : (widget.initialAvatarUrl ?? '');
+          // ใช้ข้อมูลจาก Mock API เท่านั้น (ไม่ใช้ค่า initial*)
+          final displayName = profile.name.trim();
+          final displayUsername = profile.username.trim();
+          final displayAvatar = profile.avatarUrl;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
@@ -319,9 +640,7 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 CircleAvatar(
                   radius: 48,
-                  backgroundImage: profile.avatarBytes != null
-                      ? MemoryImage(profile.avatarBytes!)
-                      : (displayAvatar.isNotEmpty ? NetworkImage(displayAvatar) : null) as ImageProvider<Object>?,
+                  backgroundImage: _avatarProvider(profile, displayAvatar),
                   child: (profile.avatarBytes == null && displayAvatar.isEmpty)
                       ? const Icon(Icons.person, size: 48)
                       : null,
@@ -345,12 +664,65 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  displayUsername.isNotEmpty ? '@$displayUsername' : '@—',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      displayUsername.isNotEmpty ? '@$displayUsername' : '@—',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey,
+                      ),
+                    ),
+                    if (isMyProfile) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Color(0xFFF0F0F0),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.edit, size: 16, color: Colors.black54),
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Change username',
+                          onPressed: () => _editUsername(profile.username),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                // Phone number row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      profile.phoneNumber.isNotEmpty ? profile.phoneNumber : '—',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey,
+                      ),
+                    ),
+                    if (isMyProfile) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Color(0xFFF0F0F0),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.edit, size: 16, color: Colors.black54),
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Change phone number',
+                          onPressed: () => _editPhoneNumber(profile.phoneNumber),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 6),
                 // NEW: email จาก mock API
@@ -366,50 +738,120 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
 
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.black12),
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.perm_identity, color: Colors.black87),
+                        title: const Text('User ID', style: TextStyle(fontSize: 16, color: Colors.black)),
+                        subtitle: Text(profile.id, style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                      ),
+                      const Divider(height: 0),
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.badge_outlined, color: Colors.black87),
+                        title: const Text('First name', style: TextStyle(fontSize: 16, color: Colors.black)),
+                        subtitle: Text(profile.firstName, style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                      ),
+                      const Divider(height: 0),
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.badge_outlined, color: Colors.black87),
+                        title: const Text('Last name', style: TextStyle(fontSize: 16, color: Colors.black)),
+                        subtitle: Text(profile.lastName, style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 32),
                 Container(
+                  width: double.infinity,
                   decoration: BoxDecoration(
                     color: const Color(0xFFE6F4EA),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Column(
-                    children: [
-                      // เปลี่ยน username ได้เฉพาะโปรไฟล์ของฉัน
-                      ListTile(
-                        enabled: isMyProfile,
-                        leading: const Icon(Icons.edit, color: Color(0xFF006400)),
-                        title: const Text('Change username'),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: isMyProfile
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (context) => ChangeUsernamePage()),
-                                );
-                              }
-                            : null,
-                      ),
-                      const Divider(height: 1, thickness: 1),
-                      ListTile(
-                        leading: const Icon(Icons.person, color: Color(0xFF006400)),
-                        title: const Text('Personal information'),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (context) => const PersonalInfoPage()),
-                          );
-                        },
-                      ),
-                    ],
+                  clipBehavior: Clip.antiAlias,
+                  padding: EdgeInsets.zero,
+                  child: ListTileTheme(
+                    data: const ListTileThemeData(
+                      dense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                      minVerticalPadding: 12, // ~48px total height
+                      horizontalTitleGap: 12,
+                      minLeadingWidth: 24,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          child: Text(
+                            'Personal information',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 0, indent: 16, endIndent: 16),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.medical_information_outlined, color: Colors.black87, size: 20),
+                            title: const Text('Health', style: TextStyle(fontSize: 16, color: Colors.black)),
+                            trailing: const Icon(Icons.chevron_right, color: Colors.black),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => AllergiesPage()),
+                              );
+                            },
+                          ),
+                        ),
+                        const Divider(height: 0, indent: 16, endIndent: 16),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.badge_outlined, color: Colors.black87, size: 20),
+                            title: const Text('Roles', style: TextStyle(fontSize: 16, color: Colors.black)),
+                            trailing: const Icon(Icons.chevron_right, color: Colors.black),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const RolePage()),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           );
         },
+      ),
+      bottomNavigationBar: BottomDockNav(
+        index: -1,
+        onTap: (i) => _onDockTap(context, i),
+        items: const [
+          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
+          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
+          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
+          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
+        ],
       ),
     );
   }

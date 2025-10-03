@@ -3,16 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import '../../components/search_bar.dart';       // SearchBarField
-import '../../components/post_card.dart';        // PostCard ของคุณ
+import '../../components/post_card.dart';        // ใช้การ์ดโพสต์ของโปรเจกต์
 import '../../models/post.dart' as models;
-
-
-import '../../components/filter_pill.dart';
-import '../../components/filter_sheet.dart';
 import '../post_page.dart';
-
-import '../../components/header_section_hashtag.dart';
 
 class HashtagFeedPage extends StatefulWidget {
   static const routeName = '/hashtag';
@@ -144,17 +137,6 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(140), // สูงขึ้นให้พอดี HeaderSection
-        child: HeaderSection(
-          onAvatarTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('เปิดโปรไฟล์')),
-            );
-          },
-        ),
-      ),
-
       body: RefreshIndicator(
         onRefresh: _loadFirstPage,
         child: _buildBody(),
@@ -162,43 +144,149 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
     );
   }
 
-
-  // Header: "Trending ↑" (center) + ชื่อแฮชแท็ก
+  // ===== Header ภายในลิสต์ (แถวแรก) =====
   Widget _trendingHeader() {
-    final color = Theme.of(context).colorScheme.primary; // เปลี่ยนเป็น AppColors.deepGreen ได้
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+    const trendingColor = Color(0xFF7C8F6A); // เขียวหม่นในภาพ
+    return Container(
+      color: const Color(0xFFF2F4EF),         // พื้นหลังอ่อนคล้ายภาพ
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // --- แถวบน: avatar | Trending | KU logo ---
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  'Trending',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                    letterSpacing: .3,
+                InkWell(
+                  onTap: () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('เปิดโปรไฟล์')),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: const CircleAvatar(
+                    radius: 20,
+                    backgroundImage:
+                        NetworkImage('https://i.pravatar.cc/150?img=3'),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Icon(Icons.trending_up_rounded, size: 18, color: color),
+
+                const Spacer(),
+
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    Text(
+                      'Trending',
+                      style: TextStyle(
+                        color: trendingColor,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 24,
+                        letterSpacing: .2,
+                      ),
+                    ),
+                    SizedBox(width: 6),
+                    Icon(Icons.trending_up_rounded,
+                        size: 18, color: trendingColor),
+                  ],
+                ),
+
+                const Spacer(),
+
+                Image.asset(
+                  'assets/images/KU.png',
+                  height: 45,
+                  fit: BoxFit.contain,
+                ),
               ],
             ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Center(
-            child: Text(
-              '# $_tagNoHash',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+
+            const SizedBox(height: 10),
+
+            // --- แถวเสิร์ช + ปุ่มฟิลเตอร์ (สไตล์ในรูป) ---
+            Row(
+              children: [
+                // กล่องเสิร์ช
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 2,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    height: 44,
+                    alignment: Alignment.center,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        hintText: 'Search events', // ตามภาพ
+                        prefixIcon: Icon(Icons.search, size: 20),
+                        prefixIconConstraints: BoxConstraints(minWidth: 32),
+                      ),
+                      textInputAction: TextInputAction.search,
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 10),
+
+                // ปุ่ม filter แบบ pill
+                InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () {
+                    // เชื่อม FilterSheet จริงภายหลังได้
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('เปิดฟิลเตอร์')),
+                    );
+                  },
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEDEDED),
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Row(
+                      children: const [
+                        Icon(Icons.tune_rounded,
+                            size: 18, color: Colors.black54),
+                        SizedBox(width: 6),
+                        Text('filter',
+                            style: TextStyle(color: Colors.black54)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
+
+            const SizedBox(height: 10),
+
+            // --- บรรทัดชื่อแท็ก (อยู่ใต้เสิร์ช) ---
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              child: Center(
+                child: Text(
+                  '# $_tagNoHash',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -247,7 +335,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: list.length + 2,
       separatorBuilder: (_, index) =>
-          index == 0 ? const SizedBox.shrink() : const SizedBox(height: 6), // ไม่มีเส้นคั่น
+          index == 0 ? const SizedBox.shrink() : const SizedBox(height: 6),
       itemBuilder: (context, index) {
         if (index == 0) return _trendingHeader();
 
@@ -264,7 +352,7 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
 
         final p = list[index - 1];
 
-        // map -> models.Post เพื่อใช้กับ PostCard ของคุณ
+        // map -> models.Post เพื่อใช้กับ PostCard
         final mpost = models.Post(
           id: p.id,
           userId: p.userId ?? 'u_${p.username}',
@@ -313,14 +401,16 @@ class _HashtagFeedPageState extends State<HashtagFeedPage> {
         height: 14,
         margin: const EdgeInsets.only(right: 80),
         decoration: BoxDecoration(
-          color: Colors.black12, borderRadius: BorderRadius.circular(6),
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(6),
         ),
       ),
       subtitle: Container(
         height: 12,
         margin: const EdgeInsets.only(top: 8, right: 140),
         decoration: BoxDecoration(
-          color: Colors.black12, borderRadius: BorderRadius.circular(6),
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(6),
         ),
       ),
     );
@@ -338,7 +428,7 @@ class HashtagPost {
   final int commentCount;
   final DateTime createdAt;
 
-  // ✅ เพิ่มเติมเพื่อ map ไปยัง models.Post / UI
+  // สำหรับ map ไปยัง models.Post / UI
   final String? userId;
   final String? category;
   final List<String>? roles;
@@ -386,11 +476,13 @@ class HashtagPost {
   factory HashtagPost.fromJson(Map<String, dynamic> j) => HashtagPost(
         id: j['id']?.toString() ?? '',
         username: (j['username'] ?? '').toString(),
-        avatarUrl: (j['avatarUrl'] as String?) ?? 'https://i.pravatar.cc/150?img=3',
+        avatarUrl:
+            (j['avatarUrl'] as String?) ?? 'https://i.pravatar.cc/150?img=3',
         text: (j['text'] ?? '').toString(),
         likeCount: (j['likeCount'] ?? 0) as int,
         commentCount: (j['commentCount'] ?? 0) as int,
-        createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
+        createdAt:
+            DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
         userId: j['userId'] as String?,
         category: j['category'] as String?,
         roles: (j['roles'] as List?)?.map((e) => e.toString()).toList(),
@@ -417,13 +509,14 @@ class _HashtagApi {
   }) async {
     // แนะนำ backend: GET /posts?hashtag=<tag>&limit=20&cursor=...
     final uri = Uri.parse('$baseUrl/posts').replace(queryParameters: {
-      'hashtag': hashtag, // ส่งแบบไม่ใส่ # เช่น "อยากลาออก"
+      'hashtag': hashtag, // ส่งไม่ใส่ # เช่น "อยากลาออก"
       'limit': '$limit',
       if (cursor != null) 'cursor': cursor,
     });
 
     try {
-      final resp = await http.get(uri, headers: {'Accept': 'application/json'});
+      final resp =
+          await http.get(uri, headers: {'Accept': 'application/json'});
       if (resp.statusCode == 200) {
         final data = json.decode(resp.body) as Map<String, dynamic>;
         final items = (data['items'] as List)
@@ -446,9 +539,16 @@ class _HashtagApi {
   }) {
     final tag = hashtag.startsWith('#') ? hashtag.substring(1) : hashtag;
 
-    // seed โพสต์ 30 รายการ (ให้มีรูป/บทบาท/like เริ่มต้น)
+    // seed โพสต์ 30 รายการ (เดโม่)
     final seeds = List<HashtagPost>.generate(30, (i) {
-      final users = ['โนบิตะดังชิสุกะ', 'sunachacha', 'punpunheaw', 'coderkid', 'mango_milk', 'thx_jane'];
+      final users = [
+        'โนบิตะดังชิสุกะ',
+        'sunachacha',
+        'punpunheaw',
+        'coderkid',
+        'mango_milk',
+        'thx_jane'
+      ];
       final roles = [
         ['KUBS', 'Freshman'],
         ['ECON', 'Freshman'],
@@ -466,11 +566,13 @@ class _HashtagApi {
         id: 'mock-$i',
         username: u,
         avatarUrl: 'https://i.pravatar.cc/150?img=${(i % 70) + 1}',
-        text: 'โพสต์ที่ ${i + 1}: พูดคุยเกี่ยวกับ #$tag | ${rr[0]} · ${rr[1]} — วันนี้รู้สึกว่าเรียนหนักมาก แต่จะสู้ต่อ! #$tag',
+        text:
+            'โพสต์ที่ ${i + 1}: พูดคุยเกี่ยวกับ #$tag | ${rr[0]} · ${rr[1]} — วันนี้รู้สึกว่าเรียนหนักมาก แต่จะสู้ต่อ! #$tag',
         likeCount: like,
         commentCount: cmt,
         createdAt: DateTime.now().subtract(Duration(minutes: i * 7)),
-        picture: i % 3 == 0 ? 'https://picsum.photos/seed/$tag$i/800/450' : null,
+        picture:
+            i % 3 == 0 ? 'https://picsum.photos/seed/$tag$i/800/450' : null,
         video: null,
         userId: 'u_$i',
         category: 'announcement',
@@ -486,5 +588,5 @@ class _HashtagApi {
     final next = end < seeds.length ? '$end' : null;
 
     return HashtagResponse(items: pageItems, nextCursor: next);
-  }
+    }
 }
