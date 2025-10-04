@@ -1,11 +1,12 @@
 // lib/pages/event/event_detail_page.dart
 import 'package:flutter/material.dart';
+import 'package:flutter_app/components/app_colors.dart';
 import '../../models/event.dart';
 import 'qa_page.dart'; // ✅ เส้นทางที่ถูก (จาก pages/event ไป pages)
 
 
 // ===== THEME =====
-const _bg = Color(0xFFFFFFFF);
+const _bg = AppColors.bg;
 const _cardRadius = 26.0;
 const _sheetRadius = 26.0;
 

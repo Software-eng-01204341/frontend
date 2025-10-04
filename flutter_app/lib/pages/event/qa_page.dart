@@ -1,496 +1,748 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_app/components/app_colors.dart';
 
 /// ===== THEME =====
-const _bg = Color(0xFFFFFFFF);
-const _brand = Color(0xFF3E6B3E);      // เขียวแบรนด์เข้ม (ฝั่งผู้ใช้/คำถาม)
-const _brandSoft = Color(0xFFE9F2EA);  // เขียวอ่อนพื้น/แท็ก
-const _organizerBubble = Color(0xFFF7F7F7); // พื้นฟองผู้จัด
+const _bg = AppColors.bg;
+const _brand = Color(0xFF3E6B3E);
+const _brandSoft = Color(0xFFE9F2EA);
 const _textPrimary = Colors.black87;
 const _textSecondary = Colors.black54;
-const _accent = Color(0xFF7FAA3B);     // เขียวรอง
+const _accent = Color(0xFF7FAA3B);
 
-/// บทบาทผู้สนทนา
-enum QaRole { user, organizer }
-
-/// โมเดลข้อความ
-class QaMessage {
+/// ========================= MODELS =========================
+/// (ทำเป็น immutable + มี toJson/fromJson เพื่อพร้อมต่อ API)
+class QaAnswer {
   final String id;
-  final QaRole role;       // user = คำถาม, organizer = คำตอบ
+  final String author;
   final String text;
   final DateTime time;
-  final bool sending;      // สถานะกำลังส่ง (โชว์จุดๆ)
-  const QaMessage({
+
+  const QaAnswer({
     required this.id,
-    required this.role,
+    required this.author,
     required this.text,
     required this.time,
-    this.sending = false,
   });
+
+  QaAnswer copyWith({
+    String? id,
+    String? author,
+    String? text,
+    DateTime? time,
+  }) {
+    return QaAnswer(
+      id: id ?? this.id,
+      author: author ?? this.author,
+      text: text ?? this.text,
+      time: time ?? this.time,
+    );
+  }
+
+  factory QaAnswer.fromJson(Map<String, dynamic> json) {
+    return QaAnswer(
+      id: json['id'] as String,
+      author: json['author'] as String,
+      text: json['text'] as String,
+      time: DateTime.parse(json['time'] as String),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'author': author,
+        'text': text,
+        'time': time.toIso8601String(),
+      };
 }
 
-/// หน้าหลัก Q&A
+class QaQuestion {
+  final String id;
+  final String author;
+  final String text;
+  final DateTime time;
+  final List<QaAnswer> answers;
+  final bool answered;
+
+  const QaQuestion({
+    required this.id,
+    required this.author,
+    required this.text,
+    required this.time,
+    this.answers = const [],
+    this.answered = false,
+  });
+
+  QaQuestion copyWith({
+    String? id,
+    String? author,
+    String? text,
+    DateTime? time,
+    List<QaAnswer>? answers,
+    bool? answered,
+  }) {
+    return QaQuestion(
+      id: id ?? this.id,
+      author: author ?? this.author,
+      text: text ?? this.text,
+      time: time ?? this.time,
+      answers: answers ?? this.answers,
+      answered: answered ?? this.answered,
+    );
+  }
+
+  factory QaQuestion.fromJson(Map<String, dynamic> json) {
+    return QaQuestion(
+      id: json['id'] as String,
+      author: json['author'] as String,
+      text: json['text'] as String,
+      time: DateTime.parse(json['time'] as String),
+      answered: json['answered'] as bool? ?? (json['answers'] != null && (json['answers'] as List).isNotEmpty),
+      answers: (json['answers'] as List<dynamic>? ?? const [])
+          .map((e) => QaAnswer.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'author': author,
+        'text': text,
+        'time': time.toIso8601String(),
+        'answered': answered,
+        'answers': answers.map((e) => e.toJson()).toList(),
+      };
+}
+
+/// ========================= DATA SOURCE =========================
+/// สร้าง interface สำหรับแหล่งข้อมูล (พร้อมสลับเป็น API ภายหลัง)
+abstract class QaDataSource {
+  Future<List<QaQuestion>> fetchQuestions();                 // GET /questions
+  Future<QaQuestion> postQuestion({required String text});   // POST /questions
+  Future<QaAnswer> postAnswer({required String qid, required String text}); // POST /questions/:id/answers
+}
+
+/// Mock/Fake data source สำหรับช่วงที่ยังไม่มี backend
+class FakeQaDataSource implements QaDataSource {
+  FakeQaDataSource({required this.organizerName}) {
+    // seed mock
+    _db = [
+      QaQuestion(
+        id: 'q1',
+        author: 'นิสิตปี 2',
+        text: 'ลงทะเบียนหน้างานได้ไหมคะ ถ้ายังไม่ได้สมัครล่วงหน้า?',
+        time: DateTime.now().subtract(const Duration(hours: 3)),
+        answered: true,
+        answers: [
+          QaAnswer(
+            id: 'a1',
+            author: organizerName,
+            text:
+                'ได้ค่ะ แต่มีโควต้า จำกัด แนะนำสมัครล่วงหน้าจะชัวร์กว่า และได้รับของที่ระลึกแน่นอนค่ะ',
+            time: DateTime.now().subtract(const Duration(hours: 2, minutes: 45)),
+          ),
+        ],
+      ),
+      QaQuestion(
+        id: 'q2',
+        author: 'Alumni',
+        text: 'สาย UX/UI ควรเตรียมพอร์ตแบบไหนไปพูดคุยกับบริษัทบ้าง?',
+        time: DateTime.now().subtract(const Duration(hours: 1, minutes: 40)),
+        answered: true,
+        answers: [
+          QaAnswer(
+            id: 'a2',
+            author: organizerName,
+            text:
+                'เลือก 2–3 เคสที่เล่า process ชัด ๆ (Problem → Research → Wireframe → Test → Iterate) พร้อมลิงก์ Figma/Prototype ค่ะ',
+            time: DateTime.now().subtract(const Duration(hours: 1, minutes: 10)),
+          ),
+        ],
+      ),
+      QaQuestion(
+        id: 'q3',
+        author: 'นิสิตปี 1',
+        text: 'มีที่จอดรถบริเวณงานไหมครับ?',
+        time: DateTime.now().subtract(const Duration(minutes: 50)),
+        answered: true,
+        answers: [
+          QaAnswer(
+            id: 'a3',
+            author: organizerName,
+            text: 'มีลานจอดหน้าศูนย์กีฬา ~200 คัน แนะนำมารถสาธารณะช่วงเช้า สะดวกกว่าครับ',
+            time: DateTime.now().subtract(const Duration(minutes: 35)),
+          ),
+        ],
+      ),
+      QaQuestion(
+        id: 'q4',
+        author: 'นิสิตปี 3',
+        text: 'ถ้าฝนตกหนัก งานยังจัดตามปกติไหมคะ?',
+        time: DateTime.now().subtract(const Duration(minutes: 25)),
+        answered: false,
+        answers: const [],
+      ),
+    ];
+  }
+
+  final String organizerName;
+  late List<QaQuestion> _db;
+
+  @override
+  Future<List<QaQuestion>> fetchQuestions() async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    // จำลองเรียงล่าสุดก่อน
+    final list = [..._db]..sort((a, b) => b.time.compareTo(a.time));
+    return list;
+  }
+
+  @override
+  Future<QaQuestion> postQuestion({required String text}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final q = QaQuestion(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      author: 'ฉัน',
+      text: text,
+      time: DateTime.now(),
+      answers: const [],
+      answered: false,
+    );
+    _db = [q, ..._db];
+    return q;
+  }
+
+  @override
+  Future<QaAnswer> postAnswer({required String qid, required String text}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final a = QaAnswer(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      author: organizerName,
+      text: text,
+      time: DateTime.now(),
+    );
+    _db = _db.map((q) {
+      if (q.id == qid) {
+        return q.copyWith(answers: [...q.answers, a], answered: true);
+      }
+      return q;
+    }).toList();
+    return a;
+  }
+}
+
+/// ========================= PAGE =========================
 class QaPage extends StatefulWidget {
-  final String title;         // เช่น “ถามผู้จัดงานวิ่ง 2025”
-  final String organizerName; // ชื่อผู้จัด (แสดงบนบับเบิล)
+  final String title;
+  final String organizerName;
+
+  /// สามารถ inject data source มาด้วยได้ (ถ้าไม่ส่งจะใช้ FakeQaDataSource)
+  final QaDataSource? dataSource;
+
   const QaPage({
     super.key,
     required this.title,
     required this.organizerName,
+    this.dataSource,
   });
 
   @override
   State<QaPage> createState() => _QaPageState();
 }
 
+enum _Filter { all, organizerAnswered, noAnswer }
+
 class _QaPageState extends State<QaPage> {
-  final _messages = <QaMessage>[
-    QaMessage(
-      id: 'm1',
-      role: QaRole.user,
-      text: 'สวัสดีครับ อยากทราบว่างานเริ่มกี่โมง และมีที่จอดรถไหมครับ?',
-      time: DateTime.now().subtract(const Duration(minutes: 35)),
-    ),
-    QaMessage(
-      id: 'm2',
-      role: QaRole.organizer,
-      text:
-          'สวัสดีค่ะ งานเริ่มลงทะเบียน 06:00 น. ปล่อยตัว 07:00 น. มีลานจอดรถด้านหน้าศูนย์กีฬา ~200 คันค่ะ',
-      time: DateTime.now().subtract(const Duration(minutes: 30)),
-    ),
-    QaMessage(
-      id: 'm3',
-      role: QaRole.user,
-      text: 'ถ้าฝนตกยังจัดตามปกติไหมครับ?',
-      time: DateTime.now().subtract(const Duration(minutes: 8)),
-    ),
-    QaMessage(
-      id: 'm4',
-      role: QaRole.organizer,
-      text:
-          'จัดตามปกติค่ะ แต่ถ้าฝนแรง/พายุ เราจะประกาศเลื่อนในหน้าอีเวนต์และส่งอีเมลให้ผู้สมัครทันทีค่ะ',
-      time: DateTime.now().subtract(const Duration(minutes: 5)),
-    ),
-  ];
+  final _searchCtl = TextEditingController();
+  late final QaDataSource _ds =
+      widget.dataSource ?? FakeQaDataSource(organizerName: widget.organizerName);
 
-  final _inputCtl = TextEditingController();
-  final _scrollCtl = ScrollController();
-
-  @override
-  void dispose() {
-    _inputCtl.dispose();
-    _scrollCtl.dispose();
-    super.dispose();
-  }
-
-  void _send() {
-    final text = _inputCtl.text.trim();
-    if (text.isEmpty) return;
-
-    // ใส่ข้อความฝั่งผู้ใช้ (คำถาม)
-    final temp = QaMessage(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      role: QaRole.user,
-      text: text,
-      time: DateTime.now(),
-      sending: true, // สถานะกำลังส่ง (เดโม่)
-    );
-
-    setState(() {
-      _messages.add(temp);
-      _inputCtl.clear();
-    });
-
-    // เดโม่ “ส่งแล้วสำเร็จ” หลัง 700ms
-    Future.delayed(const Duration(milliseconds: 700), () {
-      final idx = _messages.indexWhere((m) => m.id == temp.id);
-      if (idx != -1 && mounted) {
-        setState(() {
-          _messages[idx] = QaMessage(
-            id: temp.id,
-            role: temp.role,
-            text: temp.text,
-            time: temp.time,
-            sending: false,
-          );
-        });
-        _jumpToBottom();
-      }
-    });
-
-    _jumpToBottom();
-  }
-
-  void _jumpToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtl.hasClients) {
-        _scrollCtl.animateTo(
-          _scrollCtl.position.maxScrollExtent + 120.0,
-          curve: Curves.easeOut,
-          duration: const Duration(milliseconds: 250),
-        );
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.6,
-        titleSpacing: 0.0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.title,
-                style: const TextStyle(
-                  color: _textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18.0,
-                )),
-            const SizedBox(height: 4.0),
-            Row(
-              children: [
-                _roleChip('ฉัน (ผู้ถาม)', _brand),
-                const SizedBox(width: 8.0),
-                _roleChip('${widget.organizerName} (ผู้จัด)', _textSecondary),
-              ],
-            ),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          const _StickyHintBanner(),
-          Expanded(
-            child: ListView.separated(
-              controller: _scrollCtl,
-              padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 16.0),
-              itemBuilder: (_, i) {
-                final m = _messages[i];
-                final isUser = m.role == QaRole.user;
-                return _MessageBubble(
-                  text: m.text,
-                  time: m.time,
-                  isUser: isUser,
-                  sending: m.sending,
-                  organizerName: widget.organizerName,
-                );
-              },
-              separatorBuilder: (_, __) => const SizedBox(height: 8.0),
-              itemCount: _messages.length,
-            ),
-          ),
-          const Divider(height: 1.0),
-          _Composer(
-            controller: _inputCtl,
-            onSend: _send,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _roleChip(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
-      decoration: BoxDecoration(
-        color: color == _brand ? _brandSoft : Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(14.0),
-        border: Border.all(
-          color: color == _brand ? _brand : Colors.grey.shade300,
-          width: 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8.0, height: 8.0,
-            decoration: BoxDecoration(
-              color: color == _brand ? _brand : _textSecondary,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6.0),
-          Text(
-            label,
-            style: TextStyle(
-              color: color == _brand ? _brand : _textSecondary,
-              fontSize: 12.0,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// แถบแจ้งเตือนด้านบนให้เข้าใจรูปแบบ Q&A
-class _StickyHintBanner extends StatelessWidget {
-  const _StickyHintBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: _brandSoft,
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-      child: Row(
-        children: const [
-          Icon(Icons.info_outline, size: 18.0, color: _brand),
-          SizedBox(width: 8.0),
-          Expanded(
-            child: Text(
-              'ฟอง “สีเขียว–ชิดขวา” = คำถามของคุณ • ฟอง “สีเทา–ชิดซ้าย” = คำตอบจากผู้จัด',
-              style: TextStyle(color: _brand, fontSize: 12.0, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// ฟองข้อความ (Bubble) แยกฝั่งชัดเจน
-class _MessageBubble extends StatelessWidget {
-  final String text;
-  final DateTime time;
-  final bool isUser;
-  final bool sending;
-  final String organizerName;
-
-  const _MessageBubble({
-    required this.text,
-    required this.time,
-    required this.isUser,
-    required this.sending,
-    required this.organizerName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final align = isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-    final radius = BorderRadius.only(
-      topLeft: const Radius.circular(18.0),
-      topRight: const Radius.circular(18.0),
-      bottomLeft: Radius.circular(isUser ? 18.0 : 4.0),
-      bottomRight: Radius.circular(isUser ? 4.0 : 18.0),
-    );
-
-    final bubbleColor = isUser ? _brand : _organizerBubble;
-    final textColor = isUser ? Colors.white : _textPrimary;
-
-    return Column(
-      crossAxisAlignment: align,
-      children: [
-        if (!isUser)
-          Padding(
-            padding: const EdgeInsets.only(left: 8.0, bottom: 4.0),
-            child: Text(
-              organizerName,
-              style: const TextStyle(fontSize: 11.0, color: _textSecondary, fontWeight: FontWeight.w600),
-            ),
-          ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-          children: [
-            if (!isUser) const _Avatar(isOrganizer: true),
-            if (!isUser) const SizedBox(width: 8.0),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
-                decoration: BoxDecoration(
-                  color: bubbleColor,
-                  borderRadius: radius,
-                  border: isUser ? null : Border.all(color: Colors.grey.shade300, width: 1.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 6.0,
-                      offset: const Offset(0.0, 2.0),
-                    )
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment:
-                      isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                  children: [
-                    Text(text, style: TextStyle(color: textColor, fontSize: 15.0, height: 1.3)),
-                    const SizedBox(height: 4.0),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (sending && isUser)
-                          const _DotLoader(),
-                        Text(
-                          _fmtTime(time),
-                          style: TextStyle(
-                            color: isUser ? Colors.white70 : Colors.black45,
-                            fontSize: 11.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (isUser) const SizedBox(width: 8.0),
-            if (isUser) const _Avatar(isOrganizer: false),
-          ],
-        ),
-      ],
-    );
-  }
-
-  String _fmtTime(DateTime t) {
-    final hh = t.hour.toString().padLeft(2, '0');
-    final mm = t.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
-  }
-}
-
-/// อวตารเล็ก ๆ แยกฝั่ง
-class _Avatar extends StatelessWidget {
-  final bool isOrganizer;
-  const _Avatar({required this.isOrganizer});
-
-  @override
-  Widget build(BuildContext context) {
-    return CircleAvatar(
-      radius: 14.0,
-      backgroundColor: isOrganizer ? _accent : _brand,
-      child: Icon(
-        isOrganizer ? Icons.verified : Icons.person,
-        size: 14.0,
-        color: Colors.white,
-      ),
-    );
-  }
-}
-
-/// แถบพิมพ์ข้อความด้านล่าง
-class _Composer extends StatelessWidget {
-  final TextEditingController controller;
-  final VoidCallback onSend;
-  const _Composer({required this.controller, required this.onSend});
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 12.0),
-        color: Colors.white,
-        child: Row(
-          children: [
-            _attachButton(),
-            const SizedBox(width: 8.0),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(18.0),
-                  border: Border.all(color: Colors.grey.shade300, width: 1.0),
-                ),
-                child: TextField(
-                  controller: controller,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.newline,
-                  decoration: const InputDecoration(
-                    hintText: 'พิมพ์คำถามถึงผู้จัด…',
-                    border: InputBorder.none,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8.0),
-            _sendButton(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _attachButton() {
-    return IconButton(
-      onPressed: () {},
-      icon: const Icon(Icons.attach_file),
-      tooltip: 'แนบรูป/ไฟล์',
-    );
-  }
-
-  Widget _sendButton() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(18.0),
-      onTap: onSend,
-      child: Container(
-        padding: const EdgeInsets.all(12.0),
-        decoration: const BoxDecoration(
-          color: _brand,
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.send, color: Colors.white, size: 18.0),
-      ),
-    );
-  }
-}
-
-/// จุด ๆ โหลดระหว่างกำลังส่ง
-class _DotLoader extends StatefulWidget {
-  const _DotLoader();
-  @override
-  State<_DotLoader> createState() => _DotLoaderState();
-}
-
-class _DotLoaderState extends State<_DotLoader> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctl;
-  late final Animation<double> _anim;
+  List<QaQuestion> _all = const [];
+  bool _loading = true;
+  _Filter _filter = _Filter.all;
 
   @override
   void initState() {
     super.initState();
-    _ctl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
-    _anim = Tween<double>(begin: 0.0, end: 1.0).animate(_ctl);
+    _load();
   }
 
   @override
   void dispose() {
-    _ctl.dispose();
+    _searchCtl.dispose();
     super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final data = await _ds.fetchQuestions();
+    if (!mounted) return;
+    setState(() {
+      _all = data;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (_, __) {
-        final p = _anim.value;
-        return Padding(
-          padding: const EdgeInsets.only(right: 6.0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: List.generate(3, (i) {
-              final scale = 1.0 + (i == (p * 3.0).floor() ? 0.3 : 0.0);
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1.0),
-                child: Transform.scale(
-                  scale: scale,
-                  child: Container(
-                    width: 4.0, height: 4.0,
-                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+    final items = _applyView(_all);
+
+    return Scaffold(
+      backgroundColor: _bg,
+      appBar: AppBar(
+        elevation: 0.6,
+        backgroundColor: Colors.white,
+        titleSpacing: 0.0,
+        title: Text(
+          widget.title,
+          style: const TextStyle(
+            color: _textPrimary,
+            fontWeight: FontWeight.w800,
+            fontSize: 18.0,
+          ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAskSheet,
+        backgroundColor: _brand,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.help_outline),
+        label: const Text('ถามคำถาม'),
+      ),
+      body: Column(
+        children: [
+          _toolbar(),
+          const Divider(height: 1.0),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                    ? _emptyState()
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 100.0),
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10.0),
+                          itemBuilder: (_, i) => _QaCard(
+                            q: items[i],
+                            organizerName: widget.organizerName,
+                            onAddAnswer: (text) => _addAnswer(items[i].id, text),
+                          ),
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// แถบเครื่องมือ: ค้นหา + ตัวกรอง
+  Widget _toolbar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 12.0),
+      color: Colors.white,
+      child: Column(
+        children: [
+          TextField(
+            controller: _searchCtl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'ค้นหาคำถาม…',
+              prefixIcon: const Icon(Icons.search),
+              isDense: true,
+              filled: true,
+              fillColor: Colors.grey.shade100,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12.0),
+                borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12.0),
+                borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10.0),
+          Row(
+            children: [
+              _segmented(
+                options: const {
+                  _Filter.all: 'ทั้งหมด',
+                  _Filter.organizerAnswered: 'มีคำตอบผู้จัด',
+                  _Filter.noAnswer: 'ยังไม่มีคำตอบ',
+                },
+                value: _filter,
+                onChanged: (v) => setState(() => _filter = v),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _segmented<T>({
+    required Map<T, String> options,
+    required T value,
+    required ValueChanged<T> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(4.0),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(10.0),
+        border: Border.all(color: Colors.grey.shade300, width: 1.0),
+      ),
+      child: Row(
+        children: options.entries.map((e) {
+          final selected = e.key == value;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.0),
+            child: InkWell(
+              onTap: () => onChanged(e.key),
+              borderRadius: BorderRadius.circular(8.0),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+                decoration: BoxDecoration(
+                  color: selected ? _brandSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8.0),
+                ),
+                child: Text(
+                  e.value,
+                  style: TextStyle(
+                    color: selected ? _brand : _textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.0,
                   ),
                 ),
-              );
-            }),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            Icon(Icons.forum_outlined, size: 48.0, color: _textSecondary),
+            SizedBox(height: 10.0),
+            Text('ยังไม่มีคำถามที่ตรงกับตัวกรอง', style: TextStyle(color: _textSecondary)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ======== ACTIONS ========
+  void _openAskSheet() {
+    final controller = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18.0)),
+      ),
+      builder: (_) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom + 16.0,
+            left: 16.0,
+            right: 16.0,
+            top: 16.0,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('ถามคำถามถึงผู้จัด', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.0)),
+              const SizedBox(height: 12.0),
+              TextField(
+                controller: controller,
+                minLines: 3,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  hintText: 'เขียนคำถามของคุณให้ชัดเจน…',
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12.0),
+                    borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12.0),
+                    borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12.0),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('ยกเลิก'),
+                    ),
+                  ),
+                  const SizedBox(width: 8.0),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _brand,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () async {
+                        final text = controller.text.trim();
+                        if (text.isEmpty) return;
+                        final newQ = await _ds.postQuestion(text: text); // ใช้ data source
+                        if (!mounted) return;
+                        setState(() => _all = [newQ, ..._all]);
+                        Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.send),
+                      label: const Text('โพสต์คำถาม'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
     );
+  }
+
+  Future<void> _addAnswer(String qid, String text) async {
+    final ans = await _ds.postAnswer(qid: qid, text: text); // ใช้ data source
+    if (!mounted) return;
+    setState(() {
+      _all = _all.map((q) {
+        if (q.id == qid) {
+          return q.copyWith(answers: [...q.answers, ans], answered: true);
+        }
+        return q;
+      }).toList();
+    });
+  }
+
+  // ======== VIEW PIPELINE (เรียงล่าสุดก่อนเสมอ) ========
+  List<QaQuestion> _applyView(List<QaQuestion> src) {
+    var list = List<QaQuestion>.from(src);
+
+    final q = _searchCtl.text.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      list = list.where((e) {
+        final hay = '${e.text} ${e.author} ${e.answers.map((a) => a.text).join(" ")}'.toLowerCase();
+        return hay.contains(q);
+      }).toList();
+    }
+
+    switch (_filter) {
+      case _Filter.all:
+        break;
+      case _Filter.organizerAnswered:
+        list = list.where((e) => e.answered).toList();
+        break;
+      case _Filter.noAnswer:
+        list = list.where((e) => e.answers.isEmpty).toList();
+        break;
+    }
+
+    list.sort((a, b) => b.time.compareTo(a.time));
+    return list;
+  }
+}
+
+/// ========================= CARD =========================
+/// (ตัด “จำนวนคำตอบ” ออก)
+class _QaCard extends StatefulWidget {
+  final QaQuestion q;
+  final String organizerName;
+  final ValueChanged<String> onAddAnswer;
+  const _QaCard({
+    required this.q,
+    required this.organizerName,
+    required this.onAddAnswer,
+  });
+
+  @override
+  State<_QaCard> createState() => _QaCardState();
+}
+
+class _QaCardState extends State<_QaCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.q;
+    final meta = '${q.author} • ${_relTime(q.time)}';
+    final answers = q.answers;
+
+    return Material(
+      color: Colors.white,
+      elevation: 0.0,
+      borderRadius: BorderRadius.circular(14.0),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: Colors.grey.shade300, width: 1.0),
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 10.0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // (ไม่มี vote/จำนวนคำตอบ/ปักหมุด)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          q.text,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5,
+                            height: 1.35,
+                            color: _textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6.0),
+                        Text(meta, style: const TextStyle(color: _textSecondary, fontSize: 12.0)),
+                        const SizedBox(height: 10.0),
+                        Row(
+                          children: [
+                            _statusChip(
+                              icon: q.answered ? Icons.check_circle : Icons.hourglass_empty,
+                              label: q.answered ? 'มีคำตอบแล้ว' : 'รอคำตอบ',
+                              color: q.answered ? _accent : Colors.grey.shade500,
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              onPressed: () => setState(() => _expanded = !_expanded),
+                              icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                              tooltip: _expanded ? 'ย่อ' : 'ดูคำตอบ',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_expanded && answers.isNotEmpty) const Divider(height: 1.0),
+            if (_expanded) _answersList(answers),
+            if (_expanded) _answerComposer(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusChip({required IconData icon, required String label, required Color color}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+      decoration: BoxDecoration(
+        color: color.withOpacity(.12),
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(color: color, width: 1.0),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 14.0, color: color),
+          const SizedBox(width: 6.0),
+          Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 11.0)),
+        ],
+      ),
+    );
+  }
+
+  Widget _answersList(List<QaAnswer> answers) {
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(14.0, 10.0, 14.0, 10.0),
+      itemCount: answers.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8.0),
+      itemBuilder: (_, i) {
+        final a = answers[i];
+        return Container(
+          padding: const EdgeInsets.all(12.0),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(10.0),
+            border: Border.all(color: Colors.grey.shade300, width: 1.0),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(a.author, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.0, color: _textSecondary)),
+              const SizedBox(height: 4.0),
+              Text(a.text, style: const TextStyle(color: _textPrimary, height: 1.4)),
+              const SizedBox(height: 6.0),
+              Text(_relTime(a.time), style: const TextStyle(color: _textSecondary, fontSize: 11.0)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _answerComposer() {
+    final ctl = TextEditingController();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14.0, 0.0, 14.0, 14.0),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: ctl,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'พิมพ์คำตอบในนามผู้จัด…',
+                isDense: true,
+                filled: true,
+                fillColor: Colors.grey.shade100,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12.0),
+                  borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12.0),
+                  borderSide: BorderSide(color: Colors.grey.shade300, width: 1.0),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8.0),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _brand, foregroundColor: Colors.white),
+            onPressed: () {
+              final t = ctl.text.trim();
+              if (t.isEmpty) return;
+              widget.onAddAnswer(t);
+            },
+            child: const Icon(Icons.send, size: 18.0),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _relTime(DateTime time) {
+    final d = DateTime.now().difference(time);
+    if (d.inMinutes < 1) return 'เมื่อสักครู่';
+    if (d.inMinutes < 60) return '${d.inMinutes} นาทีที่แล้ว';
+    if (d.inHours < 24) return '${d.inHours} ชม.ที่แล้ว';
+    return '${d.inDays} วันที่แล้ว';
   }
 }
