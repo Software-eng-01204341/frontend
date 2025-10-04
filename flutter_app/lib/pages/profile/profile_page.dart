@@ -40,6 +40,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
   final _db = DatabaseService();
 
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus();
+    if (await Navigator.of(context).maybePop()) return;
+    await Navigator.of(context, rootNavigator: true).maybePop();
+  }
+
   // Real API data
   UserProfile? _user;
 
@@ -118,16 +124,7 @@ class _ProfilePageState extends State<ProfilePage> {
         iconTheme: const IconThemeData(color: Colors.black),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (Navigator.canPop(context)) {
-              Navigator.pop(context);
-            } else {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const HomePage()),
-              );
-            }
-          },
+          onPressed: _goBackToPrevious,
         ),
         actions: [
           if (_isMine)
@@ -157,16 +154,6 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 )
               : _buildContent(context),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
-      ),
     );
   }
 
@@ -739,7 +726,6 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
   }
-
  
 
   Future<void> _logout() async {

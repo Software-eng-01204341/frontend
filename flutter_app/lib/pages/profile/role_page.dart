@@ -55,6 +55,12 @@ class _RolePageState extends State<RolePage> {
   int _selectedIndex = -1; // not highlighting any tab
   final _db = DatabaseService();
 
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus();
+    if (await Navigator.of(context).maybePop()) return;
+    await Navigator.of(context, rootNavigator: true).maybePop();
+  }
+
   void _onDockTap(BuildContext context, int index) {
     if (index == _selectedIndex) return;
     switch (index) {
@@ -139,12 +145,7 @@ class _RolePageState extends State<RolePage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const ProfilePage()),
-                            );
-                          },
+                          onPressed: _goBackToPrevious,
                         ),
                         const Expanded(
                           child: Center(
@@ -253,16 +254,6 @@ class _RolePageState extends State<RolePage> {
             },
           ),
         ),
-      ),
-      bottomNavigationBar: BottomDockNav(
-        index: -1,
-        onTap: (i) => _onDockTap(context, i),
-        items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
-        ],
       ),
     );
   }

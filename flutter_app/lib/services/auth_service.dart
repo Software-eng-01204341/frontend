@@ -72,7 +72,7 @@ class AuthService {
         .post(
           uri,
           headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-          body: jsonEncode({'email': email.trim(), 'password': password}),
+          body: jsonEncode({'email': email.trim(), 'password': password.trim()}),
         )
         .timeout(const Duration(seconds: 12));
 
