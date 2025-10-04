@@ -161,7 +161,7 @@ class PostCard extends StatelessWidget {
 
     Widget card = Container(
       decoration: BoxDecoration(
-        color: AppColors.cardGrey,
+        color: const Color.fromARGB(255, 254, 254, 251),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.black12),
         boxShadow: const [
