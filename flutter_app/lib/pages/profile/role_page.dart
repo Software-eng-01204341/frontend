@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../home_page.dart';
-import '../explore/explore_page_1.dart';
+import '../explore/explore_page.dart';
 import '../event/events_page.dart';
 import 'club_page.dart';
 import 'profile_page.dart';
 import '../../components/bottom_nav.dart';
+import '../../services/database_service.dart';
+import '../../models/user.dart' as model;
 
 class RolePage extends StatefulWidget {
   const RolePage({super.key});
@@ -16,48 +18,10 @@ class RolePage extends StatefulWidget {
   State<RolePage> createState() => _RolePageState();
 }
 
-/// ------------------------------
-/// Mocked API models & service
-/// ------------------------------
-class UserProfile {
-  final String name;
-  final String email;
-  final String avatarUrl;
-  const UserProfile({required this.name, required this.email, required this.avatarUrl});
-}
-
-class UserRole {
-  final String title;
-  final bool navigable; // ถ้าเป็น true จะแสดงลูกศรและกดไปหน้าถัดไปได้
-  const UserRole({required this.title, this.navigable = false});
-}
-
 class RoleScreenData {
-  final UserProfile profile;
-  final List<UserRole> roles;
-  const RoleScreenData({required this.profile, required this.roles});
-}
-
-class RoleApi {
-  /// จำลองการเรียก API รวมข้อมูลโปรไฟล์และบทบาทผู้ใช้
-  static Future<RoleScreenData> fetchRoleScreenData() async {
-    await Future.delayed(const Duration(milliseconds: 900));
-
-    // ข้อมูลตัวอย่างจาก mock API — เปลี่ยนตรงนี้เป็นการยิง endpoint จริงภายหลังได้
-    const profile = UserProfile(
-      name: 'Dekyingtumtim naunicom',
-      email: 'Tumtim@ku.th',
-      avatarUrl:
-          'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=800&auto=format&fit=crop',
-    );
-
-    const roles = [
-      UserRole(title: 'Student', navigable: false),
-      UserRole(title: 'Clubs', navigable: true),
-    ];
-
-    return const RoleScreenData(profile: profile, roles: roles);
-  }
+  final model.UserProfile profile;
+  final List<Map<String, dynamic>> memberships; // from /api/memberships
+  const RoleScreenData({required this.profile, required this.memberships});
 }
 
 class _RoleTextStyles {
@@ -89,6 +53,13 @@ class _RoleTextStyles {
 
 class _RolePageState extends State<RolePage> {
   int _selectedIndex = -1; // not highlighting any tab
+  final _db = DatabaseService();
+
+  Future<void> _goBackToPrevious() async {
+    FocusScope.of(context).unfocus();
+    if (await Navigator.of(context).maybePop()) return;
+    await Navigator.of(context, rootNavigator: true).maybePop();
+  }
 
   void _onDockTap(BuildContext context, int index) {
     if (index == _selectedIndex) return;
@@ -117,7 +88,14 @@ class _RolePageState extends State<RolePage> {
     }
   }
 
-  late final Future<RoleScreenData> _future = RoleApi.fetchRoleScreenData();
+  late final Future<RoleScreenData> _future = _load();
+
+  Future<RoleScreenData> _load() async {
+    final meMap = await _db.getMeFiber();
+    final me = model.UserProfile.fromJson(meMap);
+    final mems = await _db.getMyMembershipsFiber(active: 'true');
+    return RoleScreenData(profile: me, memberships: mems);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +133,8 @@ class _RolePageState extends State<RolePage> {
               }
 
               final profile = data.profile;
-              final roles = data.roles;
+              final roles = data.memberships;
+              bool hasClubs = roles.any((m) => (m['org_path']?.toString() ?? '').contains('/club'));
 
               return SingleChildScrollView(
                 child: Column(
@@ -166,12 +145,7 @@ class _RolePageState extends State<RolePage> {
                       children: [
                         IconButton(
                           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const ProfilePage()),
-                            );
-                          },
+                          onPressed: _goBackToPrevious,
                         ),
                         const Expanded(
                           child: Center(
@@ -183,22 +157,25 @@ class _RolePageState extends State<RolePage> {
                     ),
                     const SizedBox(height: 28),
 
-                    // Profile avatar
-                    CircleAvatar(
+                    // Profile avatar (use placeholder since backend has no avatar field)
+                    const CircleAvatar(
                       radius: 64,
-                      backgroundImage: NetworkImage(profile.avatarUrl),
+                      child: Icon(Icons.person, size: 48),
                     ),
                     const SizedBox(height: 16),
 
                     // Name & email
                     Text(
-                      profile.name,
+                      [profile.firstName ?? '', profile.lastName ?? '']
+                          .where((s) => s.trim().isNotEmpty)
+                          .join(' ')
+                          .trim(),
                       textAlign: TextAlign.center,
                       style: _RoleTextStyles.name,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      profile.email,
+                      profile.email ?? '—',
                       textAlign: TextAlign.center,
                       style: _RoleTextStyles.email,
                     ),
@@ -219,37 +196,50 @@ class _RolePageState extends State<RolePage> {
                             child: Text('My role', style: _RoleTextStyles.sectionTitle.copyWith(color: Colors.black)),
                           ),
                           const SizedBox(height: 8),
-                          ...List.generate(roles.length, (i) {
-                            final r = roles[i];
-                            return Column(
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.symmetric(vertical: r.title.toLowerCase() == 'clubs' ? 6 : 8),
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                                    minLeadingWidth: 24,
-                                    horizontalTitleGap: 10,
-                                    leading: Icon(
-                                      r.title.toLowerCase() == 'student'
-                                          ? Icons.person_outline
-                                          : Icons.groups_outlined,
-                                      size: 28,
-                                      color: Colors.black,
-                                    ),
-                                    title: Text(r.title, style: _RoleTextStyles.listTitle),
-                                    trailing: r.navigable
-                                        ? const Icon(Icons.chevron_right, color: Colors.black)
-                                        : null,
-                                    onTap: () {
-                                      if (!r.navigable) return;
-                                      if (r.title.toLowerCase() == 'clubs') {
+                          // Clubs entry
+                          Column(
+                            children: [
+                              ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                minLeadingWidth: 24,
+                                horizontalTitleGap: 10,
+                                leading: const Icon(Icons.groups_outlined, size: 28, color: Colors.black),
+                                title: const Text('Clubs', style: _RoleTextStyles.listTitle),
+                                trailing: hasClubs ? const Icon(Icons.chevron_right, color: Colors.black) : null,
+                                onTap: hasClubs
+                                    ? () {
                                         Navigator.push(
                                           context,
                                           MaterialPageRoute(builder: (_) => const ClubPage()),
                                         );
                                       }
-                                    },
+                                    : null,
+                              ),
+                              const Divider(height: 0),
+                            ],
+                          ),
+                          // List all memberships
+                          ...List.generate(roles.length, (i) {
+                            final m = roles[i];
+                            final pos = (m['position_key'] ?? '').toString();
+                            final path = (m['org_path'] ?? '').toString();
+                            final active = m['active'] == true;
+                            return Column(
+                              children: [
+                                ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                  minLeadingWidth: 24,
+                                  horizontalTitleGap: 10,
+                                  leading: Icon(
+                                    Icons.badge_outlined,
+                                    size: 28,
+                                    color: active ? Colors.black : Colors.black45,
                                   ),
+                                  title: Text(
+                                    pos.isNotEmpty ? pos : 'member',
+                                    style: _RoleTextStyles.listTitle,
+                                  ),
+                                  subtitle: Text(path),
                                 ),
                                 if (i != roles.length - 1) const Divider(height: 0),
                               ],

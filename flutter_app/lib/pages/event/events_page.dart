@@ -337,7 +337,7 @@ class _EventCard extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () {
-        Navigator.of(context).push(
+        Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute(builder: (_) => EventDetailPage.fromListItem(event: e)),
         );
       },

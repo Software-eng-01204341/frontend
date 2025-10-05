@@ -49,8 +49,6 @@ class HeaderSectionExplore extends StatelessWidget {
                 child: SearchBarField(
                   controller: controller,
                   hintText: 'Search',
-                  readOnly: !searchEditable,
-                  onTap: searchEditable ? null : onSearchTap, // โหมด Explore → แตะเพื่อไปหน้า search
                   onSubmitted: onSubmitted,                   // โหมด Search → submit แล้วค้นหา
                 ),
               ),

@@ -1,10 +1,12 @@
 // lib/pages/event/event_detail_page.dart
 import 'package:flutter/material.dart';
+import 'package:flutter_app/components/app_colors.dart';
 import '../../models/event.dart';
-import 'qa_page.dart'; 
+import 'qa_page.dart'; // ✅ เส้นทางที่ถูก (จาก pages/event ไป pages)
+
 
 // ===== THEME =====
-const _bg = Color(0xFFFFFFFF);
+const _bg = AppColors.bg;
 const _cardRadius = 26.0;
 const _sheetRadius = 26.0;
 
@@ -98,7 +100,6 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   // ===== Dynamic colors =====
   Color _primaryBgColor() {
-    // รอการอนุมัติ → แสดง “CANCEL REQUEST” และใช้สีแดง
     if (_mode == EventRegMode.requestToJoin &&
         _status == EventRegStatus.awaitingConfirmation) {
       return _danger;
@@ -117,8 +118,8 @@ class _EventDetailPageState extends State<EventDetailPage> {
   // ===== Enabled/Disabled =====
   bool _isPrimaryDisabled() {
     if (_submitting) return true;
-    if (_status == EventRegStatus.joined) return true; // เข้าร่วมแล้ว ปิดปุ่ม
-    return false; // อื่น ๆ กดได้ รวมถึงยกเลิกคำขอ
+    if (_status == EventRegStatus.joined) return true;
+    return false;
   }
 
   // ===== Action =====
@@ -134,11 +135,9 @@ class _EventDetailPageState extends State<EventDetailPage> {
       toast = "You're in!";
     } else {
       if (_status == EventRegStatus.awaitingConfirmation) {
-        // ยกเลิกคำขอ
         _status = EventRegStatus.notJoined;
         toast = "Request canceled";
       } else {
-        // ส่งคำขอ
         _status = EventRegStatus.awaitingConfirmation;
         toast = "Request sent";
       }
@@ -170,7 +169,6 @@ class _EventDetailPageState extends State<EventDetailPage> {
         ),
       ),
 
-      // ปุ่มล่าง (สีเปลี่ยนตามสถานะ)
       bottomNavigationBar: _bottomPrimaryButton(),
 
       body: LayoutBuilder(
@@ -265,6 +263,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               onTap: () {
+                // ✅ นำทางไปหน้า Q&A
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => QaPage(

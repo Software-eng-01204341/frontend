@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../services/auth_service.dart';
+import 'package:flutter_app/services/auth_service.dart';
 import 'login_page.dart';
 
 /// Shows [LoginPage] until authenticated, then [child].
@@ -50,4 +50,3 @@ class _AuthGateState extends State<AuthGate> {
     return widget.child;
   }
 }
-

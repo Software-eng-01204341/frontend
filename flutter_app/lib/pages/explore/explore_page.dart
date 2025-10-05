@@ -1,13 +1,12 @@
 // lib/pages/explore_page.dart
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
-import '../../services/auth_service.dart';
-
-// ใช้ HeaderSectionExplore แทน AppBar
 import '../../components/header_section_explore.dart';
-import '../../components/search_bar.dart';
+import 'hashtag_feed_page.dart';
+import '../searching_page.dart'; 
+import '../profile/profile_page.dart';
+import '../../services/database_service.dart';
+import '../../models/trend.dart' as tr;
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -16,27 +15,24 @@ class ExplorePage extends StatefulWidget {
 }
 
 class _ExplorePageState extends State<ExplorePage> {
-  // Centralized base URL via AuthService
-  late final _api = _TrendsApi(baseUrl: AuthService.I.base);
+  // ---- Centralized service ----
+  late final DatabaseService _db = DatabaseService();
 
   // ---- State ----
   final _scrollCtrl = ScrollController();
-  final _searchCtrl = TextEditingController();
-
   bool _loading = true;
   bool _fetchingMore = false;
   String? _error;
 
   String _location = 'ประเทศไทย';
-  final String _category = 'trending'; // ค่าคงที่
+  final String _category = 'trending';
   String? _nextCursor;
 
-  List<TrendItem> _items = [];
+  List<tr.TrendItem> _items = [];
 
   @override
   void initState() {
     super.initState();
-    _searchCtrl.addListener(() => setState(() {})); // filter realtime
     _loadFirstPage();
     _scrollCtrl.addListener(_onScroll);
   }
@@ -44,7 +40,6 @@ class _ExplorePageState extends State<ExplorePage> {
   @override
   void dispose() {
     _scrollCtrl.dispose();
-    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -57,19 +52,17 @@ class _ExplorePageState extends State<ExplorePage> {
       _nextCursor = null;
     });
     try {
-      final res = await _api.fetchTrends(
+      final res = await _db.getTrends(
         location: _location,
         category: _category,
         limit: 20,
       );
-      if (!mounted) return;
       setState(() {
         _items = res.items;
         _nextCursor = res.nextCursor;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -81,20 +74,18 @@ class _ExplorePageState extends State<ExplorePage> {
     if (_fetchingMore || _nextCursor == null) return;
     setState(() => _fetchingMore = true);
     try {
-      final res = await _api.fetchTrends(
+      final res = await _db.getTrends(
         location: _location,
         category: _category,
         cursor: _nextCursor,
         limit: 20,
       );
-      if (!mounted) return;
       setState(() {
         _items.addAll(res.items);
         _nextCursor = res.nextCursor;
         _fetchingMore = false;
       });
     } catch (_) {
-      if (!mounted) return;
       setState(() => _fetchingMore = false);
     }
   }
@@ -106,127 +97,110 @@ class _ExplorePageState extends State<ExplorePage> {
     }
   }
 
-  List<TrendItem> get _filtered {
-    final q = _searchCtrl.text.trim().toLowerCase();
-    if (q.isEmpty) return _items;
-    return _items.where((e) {
-      final t = (e.title + (e.tag ?? '') + (e.context ?? '')).toLowerCase();
-      return t.contains(q);
-    }).toList();
-  }
-
   // ---- UI ----
   @override
   Widget build(BuildContext context) {
+    final header = HeaderSectionExplore(
+      onAvatarTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ProfilePage()),
+        );
+      },
+      searchEditable: false, // โหมด Explore: กดแล้วพาไป SearchingPage
+      onSearchTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const SearchingPage()), 
+        );
+      },
+    );
+
     return Scaffold(
-      // ไม่มี AppBar แล้ว → ใช้ HeaderSectionExplore ด้านบนของ body
-      body: RefreshIndicator(
-        onRefresh: _loadFirstPage,
-        child: CustomScrollView(
-          controller: _scrollCtrl,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            // Header (avatar + search)
-            SliverToBoxAdapter(
-              child: HeaderSectionExplore(
-                onAvatarTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('เปิดโปรไฟล์')),
-                  );
-                },
-                // ให้พิมพ์ค้นหาได้ทันทีในหน้า Explore
-                searchEditable: true,
-                controller: _searchCtrl,
-                onSubmitted: (_) => setState(() {}),
-                onCancel: null, // ไม่แสดงปุ่ม Cancel ในหน้านี้
-              ),
+      body: Column(
+        children: [
+          header,
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _loadFirstPage,
+              child: _buildBody(),
             ),
-
-            // Loading skeleton
-            if (_loading) ...[
-              SliverList.separated(
-                itemCount: 12,
-                separatorBuilder: (_, __) => const SizedBox.shrink(),
-                itemBuilder: (_, __) => _skeletonTile(),
-              ),
-            ] else if (_error != null) ...[
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.warning_amber_rounded,
-                            size: 48, color: Theme.of(context).colorScheme.error),
-                        const SizedBox(height: 12),
-                        const Text('โหลดเทรนด์ไม่สำเร็จ'),
-                        const SizedBox(height: 8),
-                        Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 12, color: Colors.black54),
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _loadFirstPage,
-                          child: const Text('ลองใหม่'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ] else ...[
-              // หัวข้อ "Trending"
-              SliverToBoxAdapter(child: _trendingHeader()),
-
-              // รายการเทรนด์
-              if (_filtered.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      SizedBox(height: 24),
-                      Icon(Icons.search_off_rounded, size: 40, color: Colors.black45),
-                      SizedBox(height: 8),
-                      Text('ไม่พบผลลัพธ์ที่ตรงกับคำค้นหา'),
-                    ],
-                  ),
-                )
-              else
-                SliverList.separated(
-                  itemCount: _filtered.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final item = _filtered[index];
-                    return _trendTile(item);
-                  },
-                ),
-
-              // ท้ายรายการ: โหลดต่อ / เว้นว่าง
-              SliverToBoxAdapter(
-                child: (_nextCursor != null || _fetchingMore)
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    : const SizedBox(height: 24),
-              ),
-            ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _trendTile(TrendItem t) {
+  Widget _buildBody() {
+    if (_loading) {
+      return ListView.builder(
+        controller: _scrollCtrl,
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: 12,
+        itemBuilder: (_, __) => _skeletonTile(),
+      );
+    }
+
+    if (_error != null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 120),
+          Icon(Icons.warning_amber_rounded,
+              size: 48, color: Theme.of(context).colorScheme.error),
+          const SizedBox(height: 12),
+          const Center(child: Text('โหลดเทรนด์ไม่สำเร็จ')),
+          const SizedBox(height: 8),
+          Center(
+            child: Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: FilledButton(
+              onPressed: _loadFirstPage,
+              child: const Text('ลองใหม่'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final list = _items;
+
+    return ListView.separated(
+      controller: _scrollCtrl,
+      physics: const AlwaysScrollableScrollPhysics(),
+      itemCount: list.length + 2,
+      separatorBuilder: (_, index) =>
+          index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
+      itemBuilder: (context, index) {
+        if (index == 0) return _trendingHeader();
+
+        if (index == list.length + 1) {
+          if (_nextCursor != null || _fetchingMore) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          return const SizedBox(height: 24);
+        }
+
+        final item = list[index - 1];
+        return _trendTile(item);
+      },
+    );
+  }
+
+  Widget _trendTile(tr.TrendItem t) {
     return ListTile(
       onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('เปิด ${t.title}')),
+        final tag = (t.tag ?? t.title).replaceFirst('#', '');
+        Navigator.of(context).pushNamed(
+          HashtagFeedPage.routeName,
+          arguments: tag,
         );
       },
       title: Text(
@@ -243,7 +217,6 @@ class _ExplorePageState extends State<ExplorePage> {
           style: const TextStyle(fontSize: 13, color: Colors.grey),
         ),
       ),
-      // ไม่มี trailing / เมนูสามจุด
     );
   }
 
@@ -279,7 +252,7 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   Widget _trendingHeader() {
-    final color = Colors.black; // ปรับเป็นสีแบรนด์ได้
+    final color = Colors.black;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Center(
@@ -289,133 +262,17 @@ class _ExplorePageState extends State<ExplorePage> {
             Text(
               'Trending',
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 30,
                 fontWeight: FontWeight.w800,
                 color: color,
                 letterSpacing: .3,
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.trending_up_rounded, size: 18, color: color),
+            Icon(Icons.trending_up_rounded, size: 25, color: color),
           ],
         ),
       ),
     );
-  }
-}
-
-// ===== Model & API =====
-
-class TrendItem {
-  final String title;     // เช่น "#ELLE80thxNuNew"
-  final String? tag;      // ถ้าเป็นแฮชแท็ก
-  final String? context;  // เช่น "Only on X · Trending"
-  final int? postCount;   // เช่น 83_000
-  final int rank;         // 1..N
-
-  TrendItem({
-    required this.title,
-    required this.rank,
-    this.tag,
-    this.context,
-    this.postCount,
-  });
-
-  factory TrendItem.fromJson(Map<String, dynamic> j) => TrendItem(
-        title: j['title'] as String,
-        tag: j['tag'] as String?,
-        context: j['context'] as String?,
-        postCount: j['postCount'] as int?,
-        rank: (j['rank'] ?? 0) as int,
-      );
-}
-
-class TrendsResponse {
-  final List<TrendItem> items;
-  final String? nextCursor;
-  TrendsResponse({required this.items, this.nextCursor});
-}
-
-class _TrendsApi {
-  final String baseUrl;
-  _TrendsApi({required this.baseUrl});
-
-  Future<TrendsResponse> fetchTrends({
-    required String location,
-    required String category, // ค่าคงที่ 'trending'
-    String? cursor,
-    int limit = 20,
-  }) async {
-    final uri = Uri.parse('$baseUrl/trends').replace(queryParameters: {
-      'location': location,
-      'category': category,
-      'limit': '$limit',
-      if (cursor != null) 'cursor': cursor,
-    });
-
-    try {
-      final resp = await http.get(uri, headers: {'Accept': 'application/json'});
-      if (resp.statusCode == 200) {
-        final data = json.decode(resp.body) as Map<String, dynamic>;
-        final items = (data['items'] as List)
-            .map((e) => TrendItem.fromJson(e as Map<String, dynamic>))
-            .toList();
-        final next = data['nextCursor'] as String?;
-        return TrendsResponse(items: items, nextCursor: next);
-      }
-      return _mock(location: location, category: category, cursor: cursor, limit: limit);
-    } catch (_) {
-      return _mock(location: location, category: category, cursor: cursor, limit: limit);
-    }
-  }
-
-  // ---- Mock ที่มี "หน้า" (pagination) ----
-  TrendsResponse _mock({
-    required String location,
-    required String category,
-    String? cursor,
-    int limit = 20,
-  }) {
-    final seeds = <Map<String, dynamic>>[
-      {'title':'#ELLE80thxNuNew','postCount':83000,'context':'Trending'},
-      {'title':'CHAWARIN AT ELLE PARTY','postCount':76900,'context':'Trending'},
-      {'title':'#TEASER_BAMBAMXTIMETHAI','postCount':152000,'context':'Trending'},
-      {'title':'#Givenchy','postCount':15400,'context':'Trending'},
-      {'title':'#BUSSINGJAPANEP6','postCount':440000,'context':'Trending'},
-      {'title':'#MillexPerthSanta','postCount':753000,'context':'Trending'},
-      {'title':'#Tpop','postCount':92000,'context':'Trending'},
-      {'title':'#Blackpink','postCount':215000,'context':'Trending'},
-      {'title':'#KinnPorsche','postCount':128000,'context':'Trending'},
-      {'title':'#Ninew','postCount':56000,'context':'Trending'},
-      {'title':'#GMMTV2025','postCount':301000,'context':'Trending'},
-      {'title':'#LISA','postCount':580000,'context':'Trending'},
-      {'title':'#Bangkok','postCount':64000,'context':'Trending'},
-      {'title':'#MetGala','postCount':442000,'context':'Trending'},
-      {'title':'#SEA Games','postCount':101000,'context':'Trending'},
-      {'title':'#PremierLeague','postCount':390000,'context':'Trending'},
-      {'title':'#ThailandElection','postCount':88000,'context':'Trending'},
-      {'title':'#AI','postCount':225000,'context':'Trending'},
-      {'title':'#Flutter','postCount':36000,'context':'Trending'},
-      {'title':'#DartLang','postCount':21000,'context':'Trending'},
-      {'title':'#UIUX','postCount':15100,'context':'Trending'},
-    ];
-
-    final list = List<TrendItem>.generate(seeds.length, (i) {
-      final m = seeds[i];
-      final ctx = (m['context'] as String?) ?? 'Trending in $location';
-      return TrendItem(
-        title: m['title'] as String,
-        rank: i + 1,
-        postCount: m['postCount'] as int?,
-        context: ctx.replaceAll('Trending in Thailand', 'Trending in $location'),
-      );
-    });
-
-    final start = int.tryParse(cursor ?? '0') ?? 0;
-    final end = (start + limit).clamp(0, list.length);
-    final pageItems = list.sublist(start, end);
-    final next = end < list.length ? '$end' : null;
-
-    return TrendsResponse(items: pageItems, nextCursor: next);
   }
 }

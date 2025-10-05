@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
-import 'explore/explore_page_1.dart';
-import 'createpost/make_post.dart';
+import 'explore/explore_page.dart';
+import 'createpost/add_post_page.dart';
 import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';
 
@@ -51,7 +51,7 @@ class _AppShellState extends State<AppShell> {
   Widget _exploreTab() => ExploreTabShell(navKey: AppShell.exploreNavKey);
 
   // Add เป็นหน้าเดี่ยว ไม่ต้องมี navigator แยก
-  Widget _addTab() => const MakePostPage();
+  Widget _addTab() => const AddPostPage();
 
   Widget _eventsTab() {
     return Navigator(

@@ -12,7 +12,7 @@ class AuthService {
   // Base like http://127.0.0.1:3000 (no trailing /api here)
   final String base = const String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://frontend-23os.onrender.com',
+    defaultValue: 'http://127.0.0.1:3000',
   );
 
   String? _token;
@@ -72,7 +72,7 @@ class AuthService {
         .post(
           uri,
           headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-          body: jsonEncode({'email': email.trim(), 'password': password}),
+          body: jsonEncode({'email': email.trim(), 'password': password.trim()}),
         )
         .timeout(const Duration(seconds: 12));
 
