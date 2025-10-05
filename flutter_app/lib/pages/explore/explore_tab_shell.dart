@@ -1,6 +1,6 @@
 // lib/pages/explore_tab_shell.dart
 import 'package:flutter/material.dart';
-import 'explore_page.dart';
+import 'explore_page_1.dart';
 import 'hashtag_feed_page.dart';
 
 // lib/pages/explore_tab_shell.dart

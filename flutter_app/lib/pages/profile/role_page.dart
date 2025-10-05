@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../home_page.dart';
-import '../explore/explore_page.dart';
+import '../explore/explore_page_1.dart';
 import '../event/events_page.dart';
 import 'club_page.dart';
 import 'profile_page.dart';

@@ -3,10 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../services/auth_service.dart';
+
+// ใช้ HeaderSectionExplore แทน AppBar
 import '../../components/header_section_explore.dart';
-import 'hashtag_feed_page.dart';
-import '../searching_page.dart'; 
-import '../profile/profile_page.dart';
+import '../../components/search_bar.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -15,21 +16,19 @@ class ExplorePage extends StatefulWidget {
 }
 
 class _ExplorePageState extends State<ExplorePage> {
-  // ---- API base ----
-  static const _defaultBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://backend-xe4h.onrender.com',
-  );
-  late final _api = _TrendsApi(baseUrl: _defaultBaseUrl);
+  // Centralized base URL via AuthService
+  late final _api = _TrendsApi(baseUrl: AuthService.I.base);
 
   // ---- State ----
   final _scrollCtrl = ScrollController();
+  final _searchCtrl = TextEditingController();
+
   bool _loading = true;
   bool _fetchingMore = false;
   String? _error;
 
   String _location = 'ประเทศไทย';
-  final String _category = 'trending';
+  final String _category = 'trending'; // ค่าคงที่
   String? _nextCursor;
 
   List<TrendItem> _items = [];
@@ -37,6 +36,7 @@ class _ExplorePageState extends State<ExplorePage> {
   @override
   void initState() {
     super.initState();
+    _searchCtrl.addListener(() => setState(() {})); // filter realtime
     _loadFirstPage();
     _scrollCtrl.addListener(_onScroll);
   }
@@ -44,6 +44,7 @@ class _ExplorePageState extends State<ExplorePage> {
   @override
   void dispose() {
     _scrollCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -61,12 +62,14 @@ class _ExplorePageState extends State<ExplorePage> {
         category: _category,
         limit: 20,
       );
+      if (!mounted) return;
       setState(() {
         _items = res.items;
         _nextCursor = res.nextCursor;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -84,12 +87,14 @@ class _ExplorePageState extends State<ExplorePage> {
         cursor: _nextCursor,
         limit: 20,
       );
+      if (!mounted) return;
       setState(() {
         _items.addAll(res.items);
         _nextCursor = res.nextCursor;
         _fetchingMore = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() => _fetchingMore = false);
     }
   }
@@ -101,110 +106,127 @@ class _ExplorePageState extends State<ExplorePage> {
     }
   }
 
+  List<TrendItem> get _filtered {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    if (q.isEmpty) return _items;
+    return _items.where((e) {
+      final t = (e.title + (e.tag ?? '') + (e.context ?? '')).toLowerCase();
+      return t.contains(q);
+    }).toList();
+  }
+
   // ---- UI ----
   @override
   Widget build(BuildContext context) {
-    final header = HeaderSectionExplore(
-      onAvatarTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const ProfilePage()),
-        );
-      },
-      searchEditable: false, // โหมด Explore: กดแล้วพาไป SearchingPage
-      onSearchTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const SearchingPage()), 
-        );
-      },
-    );
-
     return Scaffold(
-      body: Column(
-        children: [
-          header,
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _loadFirstPage,
-              child: _buildBody(),
+      // ไม่มี AppBar แล้ว → ใช้ HeaderSectionExplore ด้านบนของ body
+      body: RefreshIndicator(
+        onRefresh: _loadFirstPage,
+        child: CustomScrollView(
+          controller: _scrollCtrl,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // Header (avatar + search)
+            SliverToBoxAdapter(
+              child: HeaderSectionExplore(
+                onAvatarTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('เปิดโปรไฟล์')),
+                  );
+                },
+                // ให้พิมพ์ค้นหาได้ทันทีในหน้า Explore
+                searchEditable: true,
+                controller: _searchCtrl,
+                onSubmitted: (_) => setState(() {}),
+                onCancel: null, // ไม่แสดงปุ่ม Cancel ในหน้านี้
+              ),
             ),
-          ),
-        ],
+
+            // Loading skeleton
+            if (_loading) ...[
+              SliverList.separated(
+                itemCount: 12,
+                separatorBuilder: (_, __) => const SizedBox.shrink(),
+                itemBuilder: (_, __) => _skeletonTile(),
+              ),
+            ] else if (_error != null) ...[
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            size: 48, color: Theme.of(context).colorScheme.error),
+                        const SizedBox(height: 12),
+                        const Text('โหลดเทรนด์ไม่สำเร็จ'),
+                        const SizedBox(height: 8),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: _loadFirstPage,
+                          child: const Text('ลองใหม่'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ] else ...[
+              // หัวข้อ "Trending"
+              SliverToBoxAdapter(child: _trendingHeader()),
+
+              // รายการเทรนด์
+              if (_filtered.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      SizedBox(height: 24),
+                      Icon(Icons.search_off_rounded, size: 40, color: Colors.black45),
+                      SizedBox(height: 8),
+                      Text('ไม่พบผลลัพธ์ที่ตรงกับคำค้นหา'),
+                    ],
+                  ),
+                )
+              else
+                SliverList.separated(
+                  itemCount: _filtered.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final item = _filtered[index];
+                    return _trendTile(item);
+                  },
+                ),
+
+              // ท้ายรายการ: โหลดต่อ / เว้นว่าง
+              SliverToBoxAdapter(
+                child: (_nextCursor != null || _fetchingMore)
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : const SizedBox(height: 24),
+              ),
+            ],
+          ],
+        ),
       ),
-    );
-  }
-
-  Widget _buildBody() {
-    if (_loading) {
-      return ListView.builder(
-        controller: _scrollCtrl,
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: 12,
-        itemBuilder: (_, __) => _skeletonTile(),
-      );
-    }
-
-    if (_error != null) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const SizedBox(height: 120),
-          Icon(Icons.warning_amber_rounded,
-              size: 48, color: Theme.of(context).colorScheme.error),
-          const SizedBox(height: 12),
-          const Center(child: Text('โหลดเทรนด์ไม่สำเร็จ')),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Center(
-            child: FilledButton(
-              onPressed: _loadFirstPage,
-              child: const Text('ลองใหม่'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    final list = _items;
-
-    return ListView.separated(
-      controller: _scrollCtrl,
-      physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: list.length + 2,
-      separatorBuilder: (_, index) =>
-          index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
-      itemBuilder: (context, index) {
-        if (index == 0) return _trendingHeader();
-
-        if (index == list.length + 1) {
-          if (_nextCursor != null || _fetchingMore) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return const SizedBox(height: 24);
-        }
-
-        final item = list[index - 1];
-        return _trendTile(item);
-      },
     );
   }
 
   Widget _trendTile(TrendItem t) {
     return ListTile(
       onTap: () {
-        final tag = (t.tag ?? t.title).replaceFirst('#', '');
-        Navigator.of(context).pushNamed(
-          HashtagFeedPage.routeName,
-          arguments: tag,
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('เปิด ${t.title}')),
         );
       },
       title: Text(
@@ -221,6 +243,7 @@ class _ExplorePageState extends State<ExplorePage> {
           style: const TextStyle(fontSize: 13, color: Colors.grey),
         ),
       ),
+      // ไม่มี trailing / เมนูสามจุด
     );
   }
 
@@ -256,7 +279,7 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   Widget _trendingHeader() {
-    final color = Colors.black;
+    final color = Colors.black; // ปรับเป็นสีแบรนด์ได้
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Center(
@@ -266,14 +289,14 @@ class _ExplorePageState extends State<ExplorePage> {
             Text(
               'Trending',
               style: TextStyle(
-                fontSize: 30,
+                fontSize: 20,
                 fontWeight: FontWeight.w800,
                 color: color,
                 letterSpacing: .3,
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.trending_up_rounded, size: 25, color: color),
+            Icon(Icons.trending_up_rounded, size: 18, color: color),
           ],
         ),
       ),
@@ -282,12 +305,13 @@ class _ExplorePageState extends State<ExplorePage> {
 }
 
 // ===== Model & API =====
+
 class TrendItem {
-  final String title;
-  final String? tag;
-  final String? context;
-  final int? postCount;
-  final int rank;
+  final String title;     // เช่น "#ELLE80thxNuNew"
+  final String? tag;      // ถ้าเป็นแฮชแท็ก
+  final String? context;  // เช่น "Only on X · Trending"
+  final int? postCount;   // เช่น 83_000
+  final int rank;         // 1..N
 
   TrendItem({
     required this.title,
@@ -318,7 +342,7 @@ class _TrendsApi {
 
   Future<TrendsResponse> fetchTrends({
     required String location,
-    required String category,
+    required String category, // ค่าคงที่ 'trending'
     String? cursor,
     int limit = 20,
   }) async {
@@ -345,6 +369,7 @@ class _TrendsApi {
     }
   }
 
+  // ---- Mock ที่มี "หน้า" (pagination) ----
   TrendsResponse _mock({
     required String location,
     required String category,
