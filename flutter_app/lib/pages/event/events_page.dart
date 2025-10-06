@@ -9,7 +9,7 @@ import '../../models/event.dart';
 import '../../components/filter_pill.dart';
 import '../../components/filter_sheet.dart';
 import '../profile/profile_page.dart';
-import 'event_details_page.dart';
+import 'event_details_page.dart'; 
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -279,13 +279,11 @@ class _MonthHeader extends StatelessWidget {
     final label = _monthShortEn(month).toUpperCase();
 
     return Padding(
-      // เว้นด้านบน/ขวา/ล่าง ปกติ แต่ด้านซ้ายให้ 0 เพื่อให้ขยับออกได้
       padding: const EdgeInsets.fromLTRB(0, 10, 8, 8),
       child: Align(
         alignment: Alignment.centerLeft,
-        // ขยับป้ายออกจากกรอบ ListView เท่ากับ padding ซ้ายของ ListView (12)
         child: Transform.translate(
-          offset: const Offset(-12, 0), // <= สำคัญ!
+          offset: const Offset(-12, 0),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
@@ -293,8 +291,8 @@ class _MonthHeader extends StatelessWidget {
               borderRadius: const BorderRadius.only(
                 topRight: Radius.circular(14),
                 bottomRight: Radius.circular(14),
-                topLeft: Radius.circular(0),     // ไม่มีขอบบนฝั่งซ้าย
-                bottomLeft: Radius.circular(0),  // ไม่มีขอบล่างฝั่งซ้าย
+                topLeft: Radius.circular(0),
+                bottomLeft: Radius.circular(0),
               ),
             ),
             child: Text(
@@ -313,13 +311,19 @@ class _MonthHeader extends StatelessWidget {
   }
 }
 
-
 /// ViewModel
 class _EventVM {
   final AppEvent event;
   final int joined;
   final int capacity;
-  const _EventVM(this.event, {this.joined = 0, this.capacity = 0});
+  final List<EventDayDetail> dayDetails; // non-null
+
+  const _EventVM(
+    this.event, {
+    this.joined = 0,
+    this.capacity = 0,
+    this.dayDetails = const [], // ✅ default เป็น [] เสมอ
+  });
 }
 
 /// Card (dynamic) — left date column, image, details (no time line)
@@ -338,7 +342,12 @@ class _EventCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       onTap: () {
         Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute(builder: (_) => EventDetailPage.fromListItem(event: e)),
+          MaterialPageRoute(
+            builder: (_) => EventDetailPage.fromListItem(
+              event: vm.event,
+              dayDetails: vm.dayDetails, // ส่งเป็นลิสต์ (non-null)
+            ),
+          ),
         );
       },
       child: Card(
@@ -461,7 +470,6 @@ class _EventCard extends StatelessWidget {
                             '${vm.joined}/${vm.capacity}',
                             style: textTheme.bodyMedium?.copyWith(
                               color: Colors.black54,
-                              
                             ),
                           ),
                         ],
@@ -486,7 +494,7 @@ class _MockEventApi {
 
     // หลายเดือนภายในปีเดียว + มีหลายปี
     final data = <Map<String, dynamic>>[
-      // ปีนี้: Oct
+      // ปีนี้: Oct (single-day)
       {
         'id': 'e1',
         'title': 'KU Tech Talk: Flutter for Campus Apps',
@@ -504,6 +512,7 @@ class _MockEventApi {
         'joined': 0,
         'capacity': 230,
       },
+
       // ปีนี้: Oct (multi-day)
       {
         'id': 'e2',
@@ -521,8 +530,48 @@ class _MockEventApi {
         'commentCount': 12,
         'joined': 45,
         'capacity': 150,
+
+        'days': [
+          {
+            'id': 'e2-d1',
+            'date': DateTime(now.year, 10, 10).toIso8601String(),
+            'startTime': DateTime(now.year, 10, 10, 10, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 10, 10, 16, 30).toIso8601String(),
+            'location': 'Exhibition Hall — Zone A',
+            'title': 'Company Booths & CV Clinic',
+            'description': 'บูธบริษัทสายเทค + มุมตรวจเรซูเม่โดย HR',
+            'notes': 'เตรียมเรซูเม่เป็น PDF/Print มาด้วย',
+            'mapUrl': 'https://example.com/maps/expo-a',
+            'isFree': true,
+          },
+          {
+            'id': 'e2-d2',
+            'date': DateTime(now.year, 10, 11).toIso8601String(),
+            'startTime': DateTime(now.year, 10, 11, 10, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 10, 11, 17, 00).toIso8601String(),
+            'location': 'Exhibition Hall — Theater',
+            'title': 'Panel: How to Break into Startups',
+            'description': 'พาเนลผู้ก่อตั้ง/วิศวกรจากสตาร์ทอัพ แชร์เส้นทางอาชีพ',
+            'notes': 'เตรียมคำถามสำหรับ Q&A ตอนท้าย',
+            'mapUrl': 'https://example.com/maps/expo-theater',
+            'isFree': true,
+          },
+          {
+            'id': 'e2-d3',
+            'date': DateTime(now.year, 10, 12).toIso8601String(),
+            'startTime': DateTime(now.year, 10, 12, 13, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 10, 12, 16, 00).toIso8601String(),
+            'location': 'Career Center Lab',
+            'title': 'Mock Interview & Portfolio Review',
+            'description': 'จำลองสัมภาษณ์ + รีวิวพอร์ตโฟลิโอแบบตัวต่อตัว',
+            'notes': 'ลงทะเบียนรอบหน้างาน จำกัดที่นั่ง',
+            'mapUrl': 'https://example.com/maps/career-lab',
+            'isFree': true,
+          },
+        ],
       },
-      // ปีนี้: Nov
+
+      // ปีนี้: Nov (single-day)
       {
         'id': 'e3',
         'title': 'Freshy Night ${now.year}',
@@ -540,7 +589,8 @@ class _MockEventApi {
         'joined': 120,
         'capacity': 400,
       },
-      // ปีนี้: Dec
+
+      // ปีนี้: Dec (multi-day)
       {
         'id': 'e4',
         'title': 'Winter Market',
@@ -557,8 +607,48 @@ class _MockEventApi {
         'commentCount': 5,
         'joined': 60,
         'capacity': 250,
+
+        'days': [
+          {
+            'id': 'e4-d1',
+            'date': DateTime(now.year, 12, 20).toIso8601String(),
+            'startTime': DateTime(now.year, 12, 20, 15, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 12, 20, 20, 30).toIso8601String(),
+            'location': 'Main Lawn — Zone A',
+            'title': 'Opening Day & Food Trucks',
+            'description': 'พิธีเปิด 15:30 น. + ขบวน Food Trucks และดนตรีสด',
+            'notes': 'นำกระบอกน้ำส่วนตัว • จุดคัดแยกขยะใกล้ทางเข้า',
+            'mapUrl': 'https://example.com/maps/main-lawn-a',
+            'isFree': true,
+          },
+          {
+            'id': 'e4-d2',
+            'date': DateTime(now.year, 12, 21).toIso8601String(),
+            'startTime': DateTime(now.year, 12, 21, 12, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 12, 21, 21, 00).toIso8601String(),
+            'location': 'Main Lawn — Zone B (Crafts)',
+            'title': 'Handmade & Workshop Day',
+            'description': 'โซนงานคราฟต์ + Workshop ทำเทียนหอม/สลักไม้',
+            'notes': 'รับหน้างาน จำกัด 20 ที่ต่อรอบ',
+            'mapUrl': 'https://example.com/maps/main-lawn-b',
+            'isFree': true,
+          },
+          {
+            'id': 'e4-d3',
+            'date': DateTime(now.year, 12, 22).toIso8601String(),
+            'startTime': DateTime(now.year, 12, 22, 16, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year, 12, 22, 21, 00).toIso8601String(),
+            'location': 'Auditorium & Main Lawn — Stage',
+            'title': 'Closing Concert & Charity',
+            'description': 'คอนเสิร์ตปิดงาน 19:00 น. + โซนการกุศล',
+            'notes': 'แนะนำมาถึงก่อนเวลา 30 นาที',
+            'mapUrl': 'https://example.com/maps/auditorium',
+            'isFree': true,
+          },
+        ],
       },
-      // ปีหน้า: Jan
+
+      // ปีหน้า: Jan (multi-day)
       {
         'id': 'e5',
         'title': 'Open House ${now.year + 1}',
@@ -575,8 +665,60 @@ class _MockEventApi {
         'commentCount': 1,
         'joined': 10,
         'capacity': 100,
+
+        'days': [
+          {
+            'id': 'e5-d1',
+            'date': DateTime(now.year + 1, 1, 12).toIso8601String(),
+            'startTime': DateTime(now.year + 1, 1, 12, 9, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year + 1, 1, 12, 15, 00).toIso8601String(),
+            'location': 'Main Gate → Faculty Loop',
+            'title': 'Campus Tour (EN)',
+            'description': 'ทัวร์ภาษาอังกฤษ แนะนำอาคารหลัก + จุดบริการนิสิต',
+            'notes': 'รวมตัว 08:45 ที่ Main Gate',
+            'mapUrl': 'https://example.com/maps/campus-route-en',
+            'isFree': true,
+          },
+          {
+            'id': 'e5-d2',
+            'date': DateTime(now.year + 1, 1, 13).toIso8601String(),
+            'startTime': DateTime(now.year + 1, 1, 13, 10, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year + 1, 1, 13, 16, 00).toIso8601String(),
+            'location': 'Science Complex — Lab 2',
+            'title': 'Demo Classes: Science & Tech',
+            'description': 'คาบสาธิตวิชา Data Science / Robotics',
+            'notes': 'ลงทะเบียนหน้างานรอบละ 30 ที่นั่ง',
+            'mapUrl': 'https://example.com/maps/science-lab2',
+            'isFree': true,
+          },
+          {
+            'id': 'e5-d3',
+            'date': DateTime(now.year + 1, 1, 14).toIso8601String(),
+            'startTime': DateTime(now.year + 1, 1, 14, 9, 30).toIso8601String(),
+            'endTime'  : DateTime(now.year + 1, 1, 14, 15, 30).toIso8601String(),
+            'location': 'Auditorium',
+            'title': 'Admissions & Scholarships',
+            'description': 'บรรยายระบบรับสมัคร ทุนการศึกษา และชีวิตในรั้วมหา’ลัย',
+            'notes': 'มีช่วง Q&A พิเศษกับคณาจารย์',
+            'mapUrl': 'https://example.com/maps/auditorium',
+            'isFree': true,
+          },
+          {
+            'id': 'e5-d4',
+            'date': DateTime(now.year + 1, 1, 15).toIso8601String(),
+            'startTime': DateTime(now.year + 1, 1, 15, 11, 00).toIso8601String(),
+            'endTime'  : DateTime(now.year + 1, 1, 15, 15, 00).toIso8601String(),
+            'location': 'Sports Center',
+            'title': 'Clubs & Activities Fair',
+            'description': 'ชมรม/กิจกรรม นิสิตปัจจุบันพาเดินบูธ',
+            'notes': 'จุดลงทะเบียนสมาชิกชมรมอยู่ทางเข้าซ้ายมือ',
+            'mapUrl': 'https://example.com/maps/sports-center',
+            'isFree': true,
+          },
+        ],
       },
-      // ปีที่แล้ว: Nov
+
+      // ปีที่แล้ว: Nov (single-day)
       {
         'id': 'e0',
         'title': 'Alumni Meetup ${now.year - 1}',
@@ -613,12 +755,27 @@ class _MockEventApi {
       );
     }).toList();
 
+    // ✅ Map days -> EventDayDetail แล้วแนบเข้า VM (ไม่มี null)
     return [
       for (final m in data)
         _EventVM(
           events.firstWhere((e) => e.id == m['id']),
           joined: (m['joined'] as num?)?.toInt() ?? 0,
           capacity: (m['capacity'] as num?)?.toInt() ?? 0,
+          dayDetails: [
+            for (final d in ((m['days'] as List?)?.cast<Map<String, dynamic>>() ?? const []))
+              EventDayDetail(
+                date: DateTime.parse(d['date']),
+                startTime: DateTime.parse(d['startTime']),
+                endTime: DateTime.parse(d['endTime']),
+                title: d['title'],
+                location: d['location'],
+                description: d['description'],
+                notes: d['notes'],
+                mapUrl: d['mapUrl'],
+                isFree: d['isFree'],
+              ),
+          ],
         ),
     ];
   }
