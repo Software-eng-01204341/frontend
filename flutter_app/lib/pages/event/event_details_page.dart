@@ -4,8 +4,7 @@ import 'package:flutter_app/components/app_colors.dart';
 import '../../models/event.dart';
 import 'qa_page.dart'; // ✅ เส้นทางที่ถูก (จาก pages/event ไป pages)
 
-
-// ===== THEME =====
+/// ===== THEME =====
 const _bg = AppColors.bg;
 const _cardRadius = 26.0;
 const _sheetRadius = 26.0;
@@ -24,11 +23,11 @@ const _textSecondary = Colors.black54;
 const _titleSize = 24.0;
 const _bodySize = 16.0;
 
-// ===== Registration modes/status =====
+/// ===== Registration modes/status =====
 enum EventRegMode { registerNow, requestToJoin }
 enum EventRegStatus { notJoined, awaitingConfirmation, joined }
 
-/// วัน/รอบจัดงาน
+/// วัน/รอบจัดงาน (เวลาอย่างเดียว – ใช้เป็นฐาน)
 class EventDaySchedule {
   final DateTime date;
   final DateTime startTime;
@@ -40,21 +39,43 @@ class EventDaySchedule {
   });
 }
 
+/// รายละเอียดต่อวัน/รอบ (สืบทอดเวลา + ข้อมูลเฉพาะรอบ)
+class EventDayDetail extends EventDaySchedule {
+  final String? title;        // ชื่อรอบ เช่น "Workshop/Opening/Closing"
+  final String? location;     // สถานที่ของรอบ (ต่างจาก event-level ได้)
+  final String? description;  // คำอธิบายของรอบ
+  final String? notes;        // โน้ตย่อย
+  final String? mapUrl;       // ลิงก์แผนที่เฉพาะรอบ (ไม่แสดงปุ่ม)
+  final bool? isFree;         // ถ้าต้องการ override ฟรี/ไม่ฟรี ในบางรอบ
+
+  EventDayDetail({
+    required super.date,
+    required super.startTime,
+    required super.endTime,
+    this.title,
+    this.location,
+    this.description,
+    this.notes,
+    this.mapUrl,
+    this.isFree,
+  });
+}
+
 class EventDetailPage extends StatefulWidget {
   const EventDetailPage.fromListItem({
     super.key,
     required this.event,
     this.commentCount = 0,
     this.overrideMode,
-    this.schedules,
-    this.showViewMap = false,
+    this.schedules,            // เดิม: เวลาอย่างเดียว
+    this.dayDetails,           // ใหม่: รายละเอียดรายวัน (ถ้ามีจะใช้ข้อมูลนี้แสดง)
   });
 
   final AppEvent event;
   final int commentCount;
   final EventRegMode? overrideMode;
   final List<EventDaySchedule>? schedules;
-  final bool showViewMap;
+  final List<EventDayDetail>? dayDetails; // ✅ เพิ่มก่อนหน้า
 
   @override
   State<EventDetailPage> createState() => _EventDetailPageState();
@@ -69,22 +90,51 @@ class _EventDetailPageState extends State<EventDetailPage> {
   EventRegStatus _status = EventRegStatus.notJoined;
   bool _submitting = false;
 
-  late final List<EventDaySchedule> _schedules = widget.schedules ??
-      [
-        EventDaySchedule(
-          date: DateTime(
-            widget.event.startTime.year,
-            widget.event.startTime.month,
-            widget.event.startTime.day,
-          ),
-          startTime: widget.event.startTime,
-          endTime: widget.event.endTime ??
-              widget.event.startTime.add(const Duration(hours: 1)),
-        )
-      ];
-
+  // ===== สร้างข้อมูลรอบ/วัน =====
+  late final List<EventDayDetail> _details = _buildDetails(); // รายการที่ใช้จริงในหน้า
   int _selected = 0;
   final _tabScroll = ScrollController();
+
+  List<EventDayDetail> _buildDetails() {
+    // 1) ถ้าผู้เรียกส่ง dayDetails มาก็ใช้เลย
+    if (widget.dayDetails != null && widget.dayDetails!.isNotEmpty) {
+      return widget.dayDetails!;
+    }
+
+    // 2) ถ้าส่ง schedules (เวลาอย่างเดียว) มา ให้ทำ detail จาก event-level
+    if (widget.schedules != null && widget.schedules!.isNotEmpty) {
+      return widget.schedules!.map((s) {
+        return EventDayDetail(
+          date: s.date,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          title: null, // ไม่มีชื่อรอบ ก็ไม่แสดง
+          location: widget.event.location,
+          description: widget.event.description,
+          notes: null,
+          mapUrl: null,
+          isFree: widget.event.isFree,
+        );
+      }).toList();
+    }
+
+    // 3) fallback เดิม: แปลงจาก event-level (วันเดียว)
+    final start = widget.event.startTime;
+    final end = widget.event.endTime ?? start.add(const Duration(hours: 1));
+    return [
+      EventDayDetail(
+        date: DateTime(start.year, start.month, start.day),
+        startTime: start,
+        endTime: end,
+        title: null,
+        location: widget.event.location,
+        description: widget.event.description,
+        notes: null,
+        mapUrl: null,
+        isFree: widget.event.isFree,
+      ),
+    ];
+  }
 
   // ===== Labels =====
   String _primaryLabel() {
@@ -151,7 +201,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
   @override
   Widget build(BuildContext context) {
     final e = widget.event;
-    final current = _schedules[_selected];
+    final current = _details[_selected];
 
     return Scaffold(
       backgroundColor: _bg,
@@ -203,17 +253,26 @@ class _EventDetailPageState extends State<EventDetailPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _dateTabsBar(),
+                                _dateTabsBar(),                 // 👈 แท็บวัน/รอบ
                                 const SizedBox(height: 8),
                                 _timeRow(current.startTime, current.endTime),
                                 const SizedBox(height: 14),
-                                _titleBlock(e.title),
+
+                                _titleBlock(e.title),          // ชื่ออีเวนต์หลัก
+                                if ((current.title ?? '').trim().isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  _sessionTitlePill(current.title!.trim()), // ชื่อรอบ (ถ้ามี)
+                                ],
+
                                 const SizedBox(height: 10),
-                                _locationRow(e.location),
+                                _locationRow((current.location ?? e.location)),
                                 const SizedBox(height: 10),
                                 _organizerRow(e.organizer),
                                 const SizedBox(height: 18),
-                                _descriptionSection(e.description),
+                                _descriptionSection(
+                                  (current.description ?? e.description),
+                                  notes: current.notes,
+                                ),
                               ],
                             ),
                           ),
@@ -363,10 +422,10 @@ class _EventDetailPageState extends State<EventDetailPage> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (int i = 0; i < _schedules.length; i++) ...[
+                for (int i = 0; i < _details.length; i++) ...[
                   _dateChip(
                     i,
-                    label: _dateChipLabel(_schedules[i].date),
+                    label: _dateChipLabel(_details[i].date),
                     selected: i == _selected,
                     onTap: () => setState(() => _selected = i),
                   ),
@@ -438,6 +497,24 @@ class _EventDetailPageState extends State<EventDetailPage> {
     );
   }
 
+  Widget _sessionTitlePill(String title) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6E9),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 13.5,
+          color: _textPrimary,
+        ),
+      ),
+    );
+  }
+
   Widget _titleBlock(String title) {
     return Text(
       title,
@@ -453,6 +530,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
     );
   }
 
+  // ⚠️ ปรับให้ไม่มีปุ่ม View Map แล้ว
   Widget _locationRow(String? location) {
     if ((location ?? '').isEmpty) return const SizedBox.shrink();
     return Row(
@@ -461,19 +539,11 @@ class _EventDetailPageState extends State<EventDetailPage> {
         const Icon(Icons.location_on_outlined, size: 18, color: _textSecondary),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(location!, style: const TextStyle(fontSize: _bodySize, color: _textPrimary, height: 1.35)),
-        ),
-        if (widget.showViewMap)
-          TextButton.icon(
-            onPressed: () {},
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.black87,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            icon: const Icon(Icons.info_outline, size: 18, color: _textSecondary),
-            label: const Text('View Map'),
+          child: Text(
+            location!,
+            style: const TextStyle(fontSize: _bodySize, color: _textPrimary, height: 1.35),
           ),
+        ),
       ],
     );
   }
@@ -493,7 +563,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
   }
 
   // ===== รายละเอียดงาน =====
-  Widget _descriptionSection(String? description) {
+  Widget _descriptionSection(String? description, {String? notes}) {
     final text = (description == null || description.trim().isEmpty) ? '-' : description.trim();
 
     return Column(
@@ -513,6 +583,18 @@ class _EventDetailPageState extends State<EventDetailPage> {
             color: _textPrimary,
           ),
         ),
+        if ((notes ?? '').trim().isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text(
+            'Notes',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            notes!.trim(),
+            style: const TextStyle(fontSize: _bodySize, height: 1.45, color: _textPrimary),
+          ),
+        ],
       ],
     );
   }
