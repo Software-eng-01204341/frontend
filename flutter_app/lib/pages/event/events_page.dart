@@ -8,6 +8,7 @@ import '../../models/event.dart';
 import '../../components/filter_sheet.dart';
 import 'event_details_page.dart';
 import 'create_event_page.dart';
+import 'request_page.dart';
 
 /// แทนที่ด้วยแหล่งจริงของ roles ในแอปคุณ เช่น จาก Provider/Bloc/AuthService
 class CurrentUser {
@@ -17,7 +18,6 @@ class CurrentUser {
 
 /// roles ที่มีสิทธิ์เห็น/ใช้ FAB จัดการอีเวนต์
 const Set<String> kEventManagerRoles = {'head', 'admin', 'organizer'};
-
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -40,10 +40,8 @@ class _EventsPageState extends State<EventsPage> {
   }
 
   Future<void> _loadPendingRequests() async {
-    // TODO: เปลี่ยนเป็นเรียก API จริง เช่น GET /events/{id}/requests?status=pending&countOnly=true
-    // final count = await RequestApi().fetchPendingCount(eventId);
-    // setState(() => _pendingRequests = count);
-    setState(() => _pendingRequests = 1); // mock ตามภาพ
+    // TODO: เปลี่ยนเป็นเรียก API จริง เช่น GET /requests?status=pending&countOnly=true
+    setState(() => _pendingRequests = 1); // mock
   }
 
   @override
@@ -79,32 +77,34 @@ class _EventsPageState extends State<EventsPage> {
   String _mapCategory(String? cat) {
     final k = _norm(cat);
     const alias = {
-      'career': 'job',   // Career ถือเป็นงาน/ฝึกงาน
-      'social': 'life',  // Social => Lifestyle
-      'campus': 'event', // Campus => Events
-      // 'job' -> 'job' โดยตรง
+      'career': 'job',
+      'social': 'life',
+      'campus': 'event',
     };
-    return alias[k] ?? k; // ถ้าเจอ 'job' จะได้ 'job', อื่นๆ คืนค่าเดิม
+    return alias[k] ?? k;
   }
 
   bool get _canManageEvents =>
-    CurrentUser.roles.any((r) => kEventManagerRoles.contains(r));
+      CurrentUser.roles.any((r) => kEventManagerRoles.contains(r));
 
   void _goCreateEvent() {
-    // นำทางไปหน้า CreateEventPage (เปลี่ยน path/import ให้ตรงโปรเจกต์)
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const CreateEventPage()),
     );
   }
 
   void _goCheckIn() {
-    // TODO: เปลี่ยนเป็นหน้าเช็คอินจริงของคุณ
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('TODO: นำทางไปหน้าเช็คอิน/รายชื่อผู้ลงทะเบียน')),
     );
   }
 
-
+  Future<void> _goRequests() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const RequestPage()),
+    );
+    if (mounted) _loadPendingRequests(); // รีเฟรช badge
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,25 +112,17 @@ class _EventsPageState extends State<EventsPage> {
 
     const headerG1 = Color(0xFF7E9766);
     const headerG2 = Color(0xFF7E9766);
-   
+
     final w = MediaQuery.sizeOf(context).width;
     final subtitleSize = w < 360 ? 17.0 : 20.0;
     final illoHeight = w < 360 ? 128.0 : 140.0;
 
-    // ===== control sizing (ทำให้ “บางลง”)
+    // ===== control sizing
     const ctlHeight = 42.0;
     const ctlRadius = 24.0;
 
     return Scaffold(
       backgroundColor: headerG1,
-
-      floatingActionButton: _canManageEvents
-      ? _FabMenu(
-          onCreate: _goCreateEvent,
-          onCheckIn: _goCheckIn,
-          mainColor: AppColors.sage, // เขียวของโปรเจกต์
-        )
-      : null,
 
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
@@ -149,13 +141,11 @@ class _EventsPageState extends State<EventsPage> {
                 ),
                 child: SafeArea(
                   bottom: false,
-                  // ทำให้ฝั่งซ้าย-ขวาสูงเท่ารูป เพื่อให้ subtitle อยู่ “ระหว่างขอบบน-ล่างของรูป”
                   child: SizedBox(
                     height: illoHeight,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // ==== Texts
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.only(left: 10, right: 12),
@@ -163,7 +153,6 @@ class _EventsPageState extends State<EventsPage> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // EVENTS
                                 Text(
                                   'EVENTS',
                                   maxLines: 1,
@@ -192,15 +181,13 @@ class _EventsPageState extends State<EventsPage> {
                             ),
                           ),
                         ),
-
-                        // ==== Illustration 
                         Padding(
-                          padding: const EdgeInsets.only(right: 4), 
+                          padding: const EdgeInsets.only(right: 4),
                           child: Align(
                             alignment: Alignment.bottomRight,
                             child: SizedBox(
                               height: illoHeight + 10,
-                              width: illoHeight + 10 ,
+                              width: illoHeight + 10,
                               child: Image.asset(
                                 'assets/images/event_image.png',
                                 fit: BoxFit.contain,
@@ -221,157 +208,153 @@ class _EventsPageState extends State<EventsPage> {
                 color: const Color(0xFFEDEDED),
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
                 clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        const SizedBox(height:  18), // ระยะห่างขอบมนบนกับกล่องเสิร์ช
+                child: Column(
+                  children: [
+                    const SizedBox(height: 18),
 
-                        // --- Search + Filters (เหมือนเดิม) ---
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Container(
-                                  height: ctlHeight,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(ctlRadius),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.search, size: 20, color: Colors.black45),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _searchCtrl,
-                                          decoration: const InputDecoration(
-                                            hintText: 'Search events',
-                                            hintStyle: TextStyle(color: Colors.black45),
-                                            border: InputBorder.none,
-                                            isCollapsed: true,
-                                          ),
-                                          textInputAction: TextInputAction.search,
-                                          onSubmitted: (_) => setState(() {}),
-                                        ),
-                                      ),
-                                      if (_searchCtrl.text.isNotEmpty)
-                                        GestureDetector(
-                                          onTap: () { _searchCtrl.clear(); setState(() {}); },
-                                          child: const Icon(Icons.close_rounded, size: 18, color: Colors.black38),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              InkWell(
-                                onTap: _openFilterSheet,
+                    // --- Search + Filters ---
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              height: ctlHeight,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(ctlRadius),
-                                child: Container(
-                                  height: ctlHeight,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(ctlRadius),
-                                  ),
-                                  child: Row(
-                                    children: const [
-                                      Icon(Icons.filter_list, size: 20, color: Colors.black45),
-                                      SizedBox(width: 6),
-                                      Text('filters', style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.black45,
-                                        )),
-                                    ],
-                                  ),
-                                ),
                               ),
-                            ],
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.search, size: 20, color: Colors.black45),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _searchCtrl,
+                                      decoration: const InputDecoration(
+                                        hintText: 'Search events',
+                                        hintStyle: TextStyle(color: Colors.black45),
+                                        border: InputBorder.none,
+                                        isCollapsed: true,
+                                      ),
+                                      textInputAction: TextInputAction.search,
+                                      onSubmitted: (_) => setState(() {}),
+                                    ),
+                                  ),
+                                  if (_searchCtrl.text.isNotEmpty)
+                                    GestureDetector(
+                                      onTap: () { _searchCtrl.clear(); setState(() {}); },
+                                      child: const Icon(Icons.close_rounded, size: 18, color: Colors.black38),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-
-                        const SizedBox(height: 8),
-
-                        // --- Event list: ยาวได้ไม่จำกัด ---
-                        FutureBuilder<List<_EventVM>>(
-                          future: _future,
-                          builder: (context, snap) {
-                            if (snap.connectionState == ConnectionState.waiting) {
-                              return const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 60),
-                                child: CircularProgressIndicator(),
-                              );
-                            }
-                            if (snap.hasError) {
-                              return Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Text('Failed to load: ${snap.error}'),
-                              );
-                            }
-
-                            var items = snap.data ?? const <_EventVM>[];
-                            final q = _searchCtrl.text.trim().toLowerCase();
-                            if (q.isNotEmpty) {
-                              items = items.where((vm) =>
-                                vm.event.title.toLowerCase().contains(q) ||
-                                (vm.event.location ?? '').toLowerCase().contains(q)
-                              ).toList();
-                            }
-
-                            final catSel   = _filters.categoryIds; // ids: market/study/event/life/job
-                            final rolesSel = _filters.rolesIds;    // ids: student/teacher/staff …
-
-                            if (catSel.isNotEmpty) {
-                              items = items.where((vm) {
-                                final mapped = _mapCategory(vm.event.category); // map 'Career'->'job', 'Social'->'life' ...
-                                return catSel.contains(mapped);
-                              }).toList();
-                            }
-
-                            if (rolesSel.isNotEmpty) {
-                              items = items.where((vm) {
-                                final r = _norm(vm.event.role);   // 'student' / 'teacher' / 'staff'
-                                return rolesSel.contains(r);
-                              }).toList();
-                            }
-
-                            /* ถ้าคุณมี field อื่นเพิ่มในอนาคต ก็กรองต่อได้ เช่น faculty/club/department */
-
-                            if (items.isEmpty) {
-                              return const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text('No events'),
-                              );
-                            }
-
-                            items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
-                            return _EventsList(items: items); // << ใช้ ListView.builder ภายใน
-                          },
-                        ),
-                        const SizedBox(height: 24), // เผื่อพื้นที่ขอบล่างเล็กน้อย
-                      ],
+                          const SizedBox(width: 10),
+                          InkWell(
+                            onTap: _openFilterSheet,
+                            borderRadius: BorderRadius.circular(ctlRadius),
+                            child: Container(
+                              height: ctlHeight,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(ctlRadius),
+                              ),
+                              child: Row(
+                                children: const [
+                                  Icon(Icons.filter_list, size: 20, color: Colors.black45),
+                                  SizedBox(width: 6),
+                                  Text('filters', style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black45,
+                                  )),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+
+                    const SizedBox(height: 8),
+
+                    // --- Event list ---
+                    FutureBuilder<List<_EventVM>>(
+                      future: _future,
+                      builder: (context, snap) {
+                        if (snap.connectionState == ConnectionState.waiting) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 60),
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (snap.hasError) {
+                          return Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text('Failed to load: ${snap.error}'),
+                          );
+                        }
+
+                        var items = snap.data ?? const <_EventVM>[];
+                        final q = _searchCtrl.text.trim().toLowerCase();
+                        if (q.isNotEmpty) {
+                          items = items.where((vm) =>
+                            vm.event.title.toLowerCase().contains(q) ||
+                            (vm.event.location ?? '').toLowerCase().contains(q)
+                          ).toList();
+                        }
+
+                        final catSel   = _filters.categoryIds;
+                        final rolesSel = _filters.rolesIds;
+
+                        if (catSel.isNotEmpty) {
+                          items = items.where((vm) {
+                            final mapped = _mapCategory(vm.event.category);
+                            return catSel.contains(mapped);
+                          }).toList();
+                        }
+
+                        if (rolesSel.isNotEmpty) {
+                          items = items.where((vm) {
+                            final r = _norm(vm.event.role);
+                            return rolesSel.contains(r);
+                          }).toList();
+                        }
+
+                        if (items.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text('No events'),
+                          );
+                        }
+
+                        items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
+                        return _EventsList(items: items);
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
-                 SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: const ColoredBox(color: Color(0xFFEDEDED)),
-                 ),
+              ),
+            ),
+
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: const ColoredBox(color: Color(0xFFEDEDED)),
+            ),
           ],
         ),
       ),
 
-      // ===== Floating Request Button =====
-      floatingActionButton: _RequestFab(
-        count: _pendingRequests,
-        onTap: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const RequestPage()),
-          );
-          // กลับมาแล้วรีเฟรช badge
-          if (mounted) _loadPendingRequests();
-        },
+      // ===== FAB — มีปุ่มเดียว และปุ่มย่อยจะเด้งเมื่อกด + เท่านั้น =====
+      floatingActionButton: _FabMenu(
+        onCreate: _goCreateEvent,
+        onCheckIn: _goCheckIn,
+        onOpenRequests: _goRequests,
+        pendingCount: _pendingRequests,
+        mainColor: AppColors.sage,
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
@@ -384,7 +367,6 @@ class _EventsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // สร้างลิสต์สลับหัวเดือน/การ์ด
     final entries = <_Entry>[];
     int? lastY, lastM;
     for (final vm in items) {
@@ -399,8 +381,8 @@ class _EventsList extends StatelessWidget {
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(0, 4, 0, 28),
-      shrinkWrap: true,                               // ให้สูงตามคอนเทนต์
-      physics: const NeverScrollableScrollPhysics(),  // สโครลตาม CustomScrollView ชั้นนอก
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       itemCount: entries.length,
       itemBuilder: (ctx, i) {
         final e = entries[i];
@@ -420,8 +402,7 @@ class _Entry {
   _Entry.item(this.vm)                  : isHeader = false, month = null, year = null;
 }
 
-
-/// ===== Month header — ซ้ายติดขอบ, ขวาบน/ขวาล่างมน =====
+/// ===== Month header =====
 class _MonthHeader extends StatelessWidget {
   final int month;
   final int year;
@@ -506,7 +487,6 @@ class _EventCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Image
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: SizedBox(
@@ -523,8 +503,6 @@ class _EventCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-
-                // Details
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
@@ -540,7 +518,7 @@ class _EventCard extends StatelessWidget {
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: AppColors.sage,
-                            height: 1.25, 
+                            height: 1.25,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -598,13 +576,19 @@ class _EventCard extends StatelessWidget {
   }
 }
 
+/// ===== FAB Menu (กด + แล้วเด้งปุ่มย่อย) =====
 class _FabMenu extends StatefulWidget {
   final VoidCallback onCreate;
   final VoidCallback onCheckIn;
+  final VoidCallback onOpenRequests;
+  final int pendingCount;
   final Color mainColor;
+
   const _FabMenu({
     required this.onCreate,
     required this.onCheckIn,
+    required this.onOpenRequests,
+    required this.pendingCount,
     this.mainColor = AppColors.sage,
   });
 
@@ -622,7 +606,6 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
     super.initState();
     _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 200));
     _curve = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic, reverseCurve: Curves.easeIn);
-
   }
 
   @override
@@ -638,13 +621,13 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
     });
   }
 
-  // ปุ่มย่อย: ขนาดเล็ก, ไม่มี scrim, ระยะสั้นลง
-  Widget _action({
-    required IconData icon,
+  // ปุ่มย่อยแบบวงกลม (ใช้ Material + InkWell เพื่อควบคุมขนาด/เอฟเฟกต์)
+  Widget _miniAction({
+    required Widget icon,
     required String tooltip,
     required VoidCallback onTap,
     required double angleDeg,
-    double distance = 72, // สั้นลง
+    double distance = 72,
   }) {
     final rad = angleDeg * 3.1415926535 / 180.0;
     return AnimatedBuilder(
@@ -654,14 +637,14 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
         return Transform.translate(
           offset: offset,
           child: Opacity(
-            opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
+            opacity: _curve.value.clamp(0.0, 1.0),
             child: Material(
               color: widget.mainColor,
-              elevation: 3,                       // เงาบางๆ พอ
+              elevation: 3,
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                splashColor: Colors.transparent,  // ไม่ให้มีพื้นหลังกระจายตอนกด
+                splashColor: Colors.transparent,
                 highlightColor: Colors.transparent,
                 onTap: () {
                   _toggle();
@@ -669,11 +652,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
                 },
                 child: Tooltip(
                   message: tooltip,
-                  child: const SizedBox(            // เล็กลงเป็น 48
-                    width: 48,
-                    height: 48,
-                    child: Icon(Icons.add, size: 22, color: Colors.white), // จะ override ด้านล่าง
-                  ),
+                  child: const SizedBox(width: 50, height: 50, child: Center()), // placeholder box
                 ),
               ),
             ),
@@ -686,21 +665,82 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
 
   @override
   Widget build(BuildContext context) {
-    // ขนาดปุ่มหลักเล็กลง: ใช้ FloatingActionButton.small
     return Stack(
       alignment: Alignment.bottomRight,
       children: [
-
-        // กลุ่มปุ่มย่อย
+        // พื้นที่ปล่อยปุ่มย่อย
         Padding(
           padding: const EdgeInsets.only(right: 16, bottom: 16),
           child: SizedBox(
-            width: 180,
-            height: 180,
+            width: 220,
+            height: 220,
             child: Stack(
               alignment: Alignment.bottomRight,
               children: [
-                // เช็คอิน (ประมาณ 220°)
+                // >> Requests (ซ้ายพอประมาณ: 200°) พร้อม badge
+                AnimatedBuilder(
+                  animation: _curve,
+                  builder: (_, __) {
+                    final rad = 170 * 3.1415926535 / 180.0;
+                    final offset = Offset.fromDirection(rad, 72 * _curve.value);
+                    return Transform.translate(
+                      offset: offset,
+                      child: Opacity(
+                        opacity: _curve.value.clamp(0.0, 1.0),
+                        child: Material(
+                          color: widget.mainColor,
+                          elevation: 3,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            splashColor: Colors.transparent,
+                            highlightColor: Colors.transparent,
+                            onTap: () {
+                              _toggle();
+                              widget.onOpenRequests();
+                            },
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                const SizedBox(width: 50, height: 50),
+                                const Positioned.fill(
+                                  child: Center(
+                                    child: Icon(Icons.inbox_outlined, size: 22, color: Colors.white),
+                                  ),
+                                ),
+                                if (widget.pendingCount > 0)
+                                  Positioned(
+                                    right: -2,
+                                    top: -2,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.redAccent,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.white, width: 2),
+                                      ),
+                                      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                                      child: Text(
+                                        widget.pendingCount > 99 ? '99+' : '${widget.pendingCount}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                // >> Check-in (ประมาณ 230°)
                 AnimatedBuilder(
                   animation: _curve,
                   builder: (_, __) {
@@ -709,7 +749,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
                     return Transform.translate(
                       offset: offset,
                       child: Opacity(
-                        opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
+                        opacity: _curve.value.clamp(0.0, 1.0),
                         child: Material(
                           color: widget.mainColor,
                           elevation: 3,
@@ -734,7 +774,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
                   },
                 ),
 
-                // สร้างอีเวนต์ (ประมาณ 270°)
+                // >> Create (ประมาณ 270° ตรงขึ้นบน)
                 AnimatedBuilder(
                   animation: _curve,
                   builder: (_, __) {
@@ -743,7 +783,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
                     return Transform.translate(
                       offset: offset,
                       child: Opacity(
-                        opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
+                        opacity: _curve.value.clamp(0.0, 1.0),
                         child: Material(
                           color: widget.mainColor,
                           elevation: 3,
@@ -772,7 +812,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
           ),
         ),
 
-        // ปุ่มหลัก (เล็กลง)
+        // ปุ่มหลัก (+)
         Padding(
           padding: const EdgeInsets.only(right: 16, bottom: 16),
           child: FloatingActionButton(
@@ -790,7 +830,6 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
     );
   }
 }
-
 
 // ===== Mock API =====
 class _MockEventApi {
