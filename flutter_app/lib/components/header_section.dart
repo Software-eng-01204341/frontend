@@ -15,12 +15,14 @@ class HeaderSection extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            // ---------- แถวบน: Avatar ซ้าย + KU/COM ขวา ----------
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                // Avatar
                 GestureDetector(
                   onTap: onAvatarTap,
                   child: const CircleAvatar(
@@ -29,18 +31,20 @@ class HeaderSection extends StatelessWidget {
                         NetworkImage('https://i.pravatar.cc/150?img=3'),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.settings, color: AppColors.deepGreen),
-                  iconSize: 24, 
-                  onPressed: onSettingsTap,
-                  tooltip: 'Settings',
+
+                // KU/COM Logo
+                Image.asset(
+                  'assets/images/KU.png',
+                  //width: 80,   
+                  height: 45,
+                  fit: BoxFit.contain,
                 ),
               ],
             ),
 
-            const SizedBox(height: 8), 
+            const SizedBox(height: 12),
 
-           
+            // ---------- Title + Tagline ----------
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -90,7 +94,7 @@ class HeaderSection extends StatelessWidget {
                     'Your friendly space to share, connect, and thrive.',
                     style: textTheme.bodyMedium?.copyWith(
                       color: AppColors.sage,
-                      fontSize: 14, 
+                      fontSize: 14,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 1,

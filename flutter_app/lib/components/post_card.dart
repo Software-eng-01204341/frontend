@@ -217,10 +217,6 @@ class PostCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.more_horiz, color: Colors.black87),
-                ),
               ],
             ),
 

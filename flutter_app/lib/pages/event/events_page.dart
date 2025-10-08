@@ -5,12 +5,19 @@ import 'package:flutter/services.dart';
 
 import '../../components/app_colors.dart';
 import '../../models/event.dart';
-
-import '../../components/filter_pill.dart';
 import '../../components/filter_sheet.dart';
-import '../profile/profile_page.dart';
 import 'event_details_page.dart';
-import 'request_page.dart';
+import 'create_event_page.dart';
+
+/// แทนที่ด้วยแหล่งจริงของ roles ในแอปคุณ เช่น จาก Provider/Bloc/AuthService
+class CurrentUser {
+  /// สมมุติผู้ใช้ตอนนี้มี role 'head' (แก้ให้ดึงจริงในโปรเจกต์)
+  static const Set<String> roles = {'student', 'head'};
+}
+
+/// roles ที่มีสิทธิ์เห็น/ใช้ FAB จัดการอีเวนต์
+const Set<String> kEventManagerRoles = {'head', 'admin', 'organizer'};
+
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -20,7 +27,6 @@ class EventsPage extends StatefulWidget {
 
 class _EventsPageState extends State<EventsPage> {
   late final Future<List<_EventVM>> _future;
-
   final _searchCtrl = TextEditingController();
   int _activeFiltersCount = 0;
   FilterSheetResult _filters = const FilterSheetResult();
@@ -46,10 +52,6 @@ class _EventsPageState extends State<EventsPage> {
     super.dispose();
   }
 
-  void _onAvatarTap() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfilePage()));
-  }
-
   Future<void> _openFilterSheet() async {
     final result = await showModalBottomSheet<FilterSheetResult>(
       context: context,
@@ -71,171 +73,291 @@ class _EventsPageState extends State<EventsPage> {
     });
   }
 
+  String _norm(String? s) => (s ?? '').toLowerCase().trim();
+
+  // map ชื่อหมวดจากข้อมูลอีเวนต์ -> id ของฟิลเตอร์
+  String _mapCategory(String? cat) {
+    final k = _norm(cat);
+    const alias = {
+      'career': 'job',   // Career ถือเป็นงาน/ฝึกงาน
+      'social': 'life',  // Social => Lifestyle
+      'campus': 'event', // Campus => Events
+      // 'job' -> 'job' โดยตรง
+    };
+    return alias[k] ?? k; // ถ้าเจอ 'job' จะได้ 'job', อื่นๆ คืนค่าเดิม
+  }
+
+  bool get _canManageEvents =>
+    CurrentUser.roles.any((r) => kEventManagerRoles.contains(r));
+
+  void _goCreateEvent() {
+    // นำทางไปหน้า CreateEventPage (เปลี่ยน path/import ให้ตรงโปรเจกต์)
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CreateEventPage()),
+    );
+  }
+
+  void _goCheckIn() {
+    // TODO: เปลี่ยนเป็นหน้าเช็คอินจริงของคุณ
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('TODO: นำทางไปหน้าเช็คอิน/รายชื่อผู้ลงทะเบียน')),
+    );
+  }
+
+
+
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final t = Theme.of(context).textTheme;
+
+    const headerG1 = Color(0xFF7E9766);
+    const headerG2 = Color(0xFF7E9766);
+   
+    final w = MediaQuery.sizeOf(context).width;
+    final subtitleSize = w < 360 ? 17.0 : 20.0;
+    final illoHeight = w < 360 ? 128.0 : 140.0;
+
+    // ===== control sizing (ทำให้ “บางลง”)
+    const ctlHeight = 42.0;
+    const ctlRadius = 24.0;
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: headerG1,
+
+      floatingActionButton: _canManageEvents
+      ? _FabMenu(
+          onCreate: _goCreateEvent,
+          onCheckIn: _goCheckIn,
+          mainColor: AppColors.sage, // เขียวของโปรเจกต์
+        )
+      : null,
+
       body: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark,
-        child: Column(
-          children: [
-            // ===== Header =====
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Column(
-                  children: [
-                    Row(
+        value: SystemUiOverlayStyle.light,
+        child: CustomScrollView(
+          slivers: [
+            // ===== Green header =====
+            SliverToBoxAdapter(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                    colors: [headerG1, headerG2],
+                  ),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  // ทำให้ฝั่งซ้าย-ขวาสูงเท่ารูป เพื่อให้ subtitle อยู่ “ระหว่างขอบบน-ล่างของรูป”
+                  child: SizedBox(
+                    height: illoHeight,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        GestureDetector(
-                          onTap: _onAvatarTap,
-                          child: const CircleAvatar(
-                            radius: 20,
-                            backgroundImage: NetworkImage('https://i.pravatar.cc/150?img=3'),
-                          ),
-                        ),
+                        // ==== Texts
                         Expanded(
-                          child: Center(
-                            child: Text(
-                              'Event Calendar',
-                              style: textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.sage,
-                                height: 1,
-                                letterSpacing: .2,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        Image.asset('assets/images/KU.png', height: 45, fit: BoxFit.contain),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFE6E6E6)),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Row(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 10, right: 12),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Icon(Icons.search, size: 20, color: Colors.black45),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _searchCtrl,
-                                    textInputAction: TextInputAction.search,
-                                    decoration: const InputDecoration(
-                                      hintText: 'Search events',
-                                      border: InputBorder.none,
-                                      isCollapsed: true,
-                                    ),
-                                    onSubmitted: (_) => setState(() {}),
+                                // EVENTS
+                                Text(
+                                  'EVENTS',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.clip,
+                                  style: t.displaySmall?.copyWith(
+                                    fontSize: 52,
+                                    color: const Color(0xFFF1F4EA),
+                                    fontWeight: FontWeight.w900,
+                                    height: 0.90,
+                                    letterSpacing: 1.5,
                                   ),
                                 ),
-                                if (_searchCtrl.text.isNotEmpty)
-                                  GestureDetector(
-                                    onTap: () {
-                                      _searchCtrl.clear();
-                                      setState(() {});
-                                    },
-                                    child: const Icon(Icons.close_rounded,
-                                        size: 18, color: Colors.black38),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'at Kasetsart University',
+                                  maxLines: 1,
+                                  softWrap: true,
+                                  overflow: TextOverflow.visible,
+                                  style: t.titleLarge?.copyWith(
+                                    fontSize: subtitleSize,
+                                    color: const Color(0xFF283128).withOpacity(.78),
+                                    fontWeight: FontWeight.w500,
                                   ),
+                                ),
                               ],
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        FilterPill(
-                          label: 'filter',
-                          leading: Icons.filter_list,
-                          selected: _activeFiltersCount > 0,
-                          onTap: _openFilterSheet,
+
+                        // ==== Illustration 
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4), 
+                          child: Align(
+                            alignment: Alignment.bottomRight,
+                            child: SizedBox(
+                              height: illoHeight + 10,
+                              width: illoHeight + 10 ,
+                              child: Image.asset(
+                                'assets/images/event_image.png',
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
 
-            const SizedBox(height: 8),
+            // ===== Grey block (rounded top) + content =====
+            SliverToBoxAdapter(
+              child: Material(
+                color: const Color(0xFFEDEDED),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        const SizedBox(height:  18), // ระยะห่างขอบมนบนกับกล่องเสิร์ช
 
-            // ===== Content =====
-            Expanded(
-              child: FutureBuilder<List<_EventVM>>(
-                future: _future,
-                builder: (context, snap) {
-                  if (snap.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (snap.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text('Failed to load: ${snap.error}'),
-                      ),
-                    );
-                  }
+                        // --- Search + Filters (เหมือนเดิม) ---
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  height: ctlHeight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(ctlRadius),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.search, size: 20, color: Colors.black45),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _searchCtrl,
+                                          decoration: const InputDecoration(
+                                            hintText: 'Search events',
+                                            hintStyle: TextStyle(color: Colors.black45),
+                                            border: InputBorder.none,
+                                            isCollapsed: true,
+                                          ),
+                                          textInputAction: TextInputAction.search,
+                                          onSubmitted: (_) => setState(() {}),
+                                        ),
+                                      ),
+                                      if (_searchCtrl.text.isNotEmpty)
+                                        GestureDetector(
+                                          onTap: () { _searchCtrl.clear(); setState(() {}); },
+                                          child: const Icon(Icons.close_rounded, size: 18, color: Colors.black38),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              InkWell(
+                                onTap: _openFilterSheet,
+                                borderRadius: BorderRadius.circular(ctlRadius),
+                                child: Container(
+                                  height: ctlHeight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(ctlRadius),
+                                  ),
+                                  child: Row(
+                                    children: const [
+                                      Icon(Icons.filter_list, size: 20, color: Colors.black45),
+                                      SizedBox(width: 6),
+                                      Text('filters', style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.black45,
+                                        )),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
 
-                  var items = snap.data ?? const <_EventVM>[];
+                        const SizedBox(height: 8),
 
-                  final q = _searchCtrl.text.trim().toLowerCase();
-                  if (q.isNotEmpty) {
-                    items = items
-                        .where((vm) =>
-                            vm.event.title.toLowerCase().contains(q) ||
-                            (vm.event.location ?? '').toLowerCase().contains(q))
-                        .toList();
-                  }
-                  if (items.isEmpty) return const Center(child: Text('No events'));
+                        // --- Event list: ยาวได้ไม่จำกัด ---
+                        FutureBuilder<List<_EventVM>>(
+                          future: _future,
+                          builder: (context, snap) {
+                            if (snap.connectionState == ConnectionState.waiting) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 60),
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            if (snap.hasError) {
+                              return Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text('Failed to load: ${snap.error}'),
+                              );
+                            }
 
-                  // sort by start time ascending (nearest first)
-                  items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
+                            var items = snap.data ?? const <_EventVM>[];
+                            final q = _searchCtrl.text.trim().toLowerCase();
+                            if (q.isNotEmpty) {
+                              items = items.where((vm) =>
+                                vm.event.title.toLowerCase().contains(q) ||
+                                (vm.event.location ?? '').toLowerCase().contains(q)
+                              ).toList();
+                            }
 
-                  // build list: Year -> Month -> Card
-                  final display = <_DisplayItem>[];
-                  int? lastYear;
-                  int? lastMonth;
-                  for (final vm in items) {
-                    final y = vm.event.startTime.year;
-                    final m = vm.event.startTime.month;
-                    if (lastYear != y) {
-                      display.add(_DisplayItem.year(y));
-                      lastYear = y;
-                      lastMonth = null;
-                    }
-                    if (lastMonth != m) {
-                      display.add(_DisplayItem.month(m));
-                      lastMonth = m;
-                    }
-                    display.add(_DisplayItem.card(vm));
-                  }
+                            final catSel   = _filters.categoryIds; // ids: market/study/event/life/job
+                            final rolesSel = _filters.rolesIds;    // ids: student/teacher/staff …
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                    itemCount: display.length,
-                    itemBuilder: (context, i) {
-                      final it = display[i];
-                      if (it.year != null) return _YearHeader(year: it.year!);
-                      if (it.month != null) return _MonthHeader(month: it.month!);
-                      return _EventCard(vm: it.vm!);
-                    },
-                  );
-                },
-              ),
-            ),
+                            if (catSel.isNotEmpty) {
+                              items = items.where((vm) {
+                                final mapped = _mapCategory(vm.event.category); // map 'Career'->'job', 'Social'->'life' ...
+                                return catSel.contains(mapped);
+                              }).toList();
+                            }
+
+                            if (rolesSel.isNotEmpty) {
+                              items = items.where((vm) {
+                                final r = _norm(vm.event.role);   // 'student' / 'teacher' / 'staff'
+                                return rolesSel.contains(r);
+                              }).toList();
+                            }
+
+                            /* ถ้าคุณมี field อื่นเพิ่มในอนาคต ก็กรองต่อได้ เช่น faculty/club/department */
+
+                            if (items.isEmpty) {
+                              return const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text('No events'),
+                              );
+                            }
+
+                            items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
+                            return _EventsList(items: items); // << ใช้ ListView.builder ภายใน
+                          },
+                        ),
+                        const SizedBox(height: 24), // เผื่อพื้นที่ขอบล่างเล็กน้อย
+                      ],
+                    ),
+                  ),
+                ),
+                 SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: const ColoredBox(color: Color(0xFFEDEDED)),
+                 ),
           ],
         ),
       ),
@@ -256,76 +378,80 @@ class _EventsPageState extends State<EventsPage> {
   }
 }
 
-class _DisplayItem {
-  final int? year;
-  final int? month;
-  final _EventVM? vm;
-  _DisplayItem.year(this.year)
-      : month = null,
-        vm = null;
-  _DisplayItem.month(this.month)
-      : year = null,
-        vm = null;
-  _DisplayItem.card(this.vm)
-      : year = null,
-        month = null;
-}
+class _EventsList extends StatelessWidget {
+  final List<_EventVM> items;
+  const _EventsList({required this.items});
 
-/// Headers
-class _YearHeader extends StatelessWidget {
-  final int year;
-  const _YearHeader({required this.year});
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          '$year',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: Colors.black87,
-              ),
-        ),
-      ),
+    // สร้างลิสต์สลับหัวเดือน/การ์ด
+    final entries = <_Entry>[];
+    int? lastY, lastM;
+    for (final vm in items) {
+      final y = vm.event.startTime.year;
+      final m = vm.event.startTime.month;
+      if (lastY != y || lastM != m) {
+        entries.add(_Entry.header(m, y));
+        lastY = y; lastM = m;
+      }
+      entries.add(_Entry.item(vm));
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 28),
+      shrinkWrap: true,                               // ให้สูงตามคอนเทนต์
+      physics: const NeverScrollableScrollPhysics(),  // สโครลตาม CustomScrollView ชั้นนอก
+      itemCount: entries.length,
+      itemBuilder: (ctx, i) {
+        final e = entries[i];
+        return e.isHeader
+          ? _MonthHeader(month: e.month!, year: e.year!)
+          : _EventCard(vm: e.vm!);
+      },
     );
   }
 }
 
+class _Entry {
+  final bool isHeader;
+  final int? month, year;
+  final _EventVM? vm;
+  _Entry.header(this.month, this.year) : isHeader = true, vm = null;
+  _Entry.item(this.vm)                  : isHeader = false, month = null, year = null;
+}
+
+
+/// ===== Month header — ซ้ายติดขอบ, ขวาบน/ขวาล่างมน =====
 class _MonthHeader extends StatelessWidget {
   final int month;
-  const _MonthHeader({required this.month});
+  final int year;
+  const _MonthHeader({required this.month, required this.year});
 
   @override
   Widget build(BuildContext context) {
-    final label = _monthShortEn(month).toUpperCase();
+    final label = '${_monthLongEn(month).toUpperCase()} $year';
+    final t = Theme.of(context).textTheme;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 10, 8, 8),
+      padding: const EdgeInsets.only(top: 10, bottom: 10),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Transform.translate(
-          offset: const Offset(-12, 0),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.sage,
-              borderRadius: const BorderRadius.only(
-                topRight: Radius.circular(14),
-                bottomRight: Radius.circular(14),
-                topLeft: Radius.circular(0),
-                bottomLeft: Radius.circular(0),
-              ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: const BoxDecoration(
+            color: AppColors.sage,
+            borderRadius: BorderRadius.only(
+              topRight: Radius.circular(22),
+              bottomRight: Radius.circular(22),
             ),
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 16,
-                    color: AppColors.deepGreen,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: .4,
-                  ),
+          ),
+          child: Text(
+            label,
+            style: t.titleLarge?.copyWith(
+              fontSize: 16,
+              color: const Color(0xFFF1F4EA),
+              fontWeight: FontWeight.w600,
+              letterSpacing: .4,
             ),
           ),
         ),
@@ -334,170 +460,133 @@ class _MonthHeader extends StatelessWidget {
   }
 }
 
-/// ViewModel
+/// ===== ViewModel =====
 class _EventVM {
   final AppEvent event;
   final int joined;
   final int capacity;
-  final List<EventDayDetail> dayDetails; // non-null
-
-  const _EventVM(
-    this.event, {
-    this.joined = 0,
-    this.capacity = 0,
-    this.dayDetails = const [], // ✅ default เป็น [] เสมอ
-  });
+  final List<EventDayDetail> dayDetails;
+  const _EventVM(this.event, {this.joined = 0, this.capacity = 0, this.dayDetails = const []});
 }
 
-/// Card (dynamic) — left date column, image, details (no time line)
+/// ===== Event Card =====
 class _EventCard extends StatelessWidget {
   final _EventVM vm;
   const _EventCard({required this.vm});
 
-  static const double _imageWidth = 76;
+  static const double _imageW = 128;
+  static const double _imageH = 104;
 
   @override
   Widget build(BuildContext context) {
     final e = vm.event;
-    final textTheme = Theme.of(context).textTheme;
+    final t = Theme.of(context).textTheme;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: () {
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute(
-            builder: (_) => EventDetailPage.fromListItem(
-              event: vm.event,
-              dayDetails: vm.dayDetails, // ส่งเป็นลิสต์ (non-null)
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () {
+          Navigator.of(context, rootNavigator: true).push(
+            MaterialPageRoute(
+              builder: (_) => EventDetailPage.fromListItem(
+                event: vm.event,
+                dayDetails: vm.dayDetails,
+              ),
             ),
-          ),
-        );
-      },
-      child: Card(
-        margin: const EdgeInsets.only(bottom: 10),
-        elevation: 0,
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: IntrinsicHeight(
+          );
+        },
+        child: Card(
+          elevation: 0,
+          color: Colors.white,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // ===== Left: Date column (DAY + WEEKDAY) =====
-                SizedBox(
-                  width: 46,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '${e.startTime.day}',
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: Colors.black87,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _weekdayShortEn(e.startTime.weekday).toUpperCase(),
-                        style: textTheme.labelLarge?.copyWith(
-                          color: Colors.black54,
-                          height: 1.0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // ===== Image (fills card height) =====
+                // Image
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                   child: SizedBox(
-                    width: _imageWidth,
+                    width: _imageW,
+                    height: _imageH,
                     child: (e.imageUrl == null || e.imageUrl!.isEmpty)
                         ? Container(color: const Color(0xFFEFEFEF))
-                        : SizedBox.expand(
-                            child: Image.network(
-                              e.imageUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  Container(color: const Color(0xFFEFEFEF)),
-                            ),
+                        : Image.network(
+                            e.imageUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                Container(color: const Color(0xFFEFEFEF)),
                           ),
                   ),
                 ),
                 const SizedBox(width: 12),
 
-                // ===== Details (title, date range text, location, attendees) =====
+                // Details
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Title
-                      Text(
-                        e.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Date text (English; no time; compact range)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.event_outlined, size: 16, color: AppColors.sage),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _formatDateRangeDateOnlyEn(e.startTime, e.endTime),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodyMedium?.copyWith(color: Colors.black54),
-                            ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          e.title,
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.titleMedium?.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.sage,
+                            height: 1.25, 
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Location
-                      if ((e.location ?? '').isNotEmpty)
+                        ),
+                        const SizedBox(height: 4),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.place_outlined, size: 16, color: AppColors.sage),
+                            const Icon(Icons.event_outlined, size: 16, color: AppColors.sage),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                e.location!,
+                                _formatDateRangeDateOnlyEn(e.startTime, e.endTime),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                                style: t.bodyMedium?.copyWith(color: Colors.black54, fontSize: 14),
                               ),
                             ),
                           ],
                         ),
-                      const SizedBox(height: 6),
-
-                      // Attendees line (e.g., 0/230)
-                      Row(
-                        children: [
-                          const Icon(Icons.people_outline, size: 16, color: AppColors.sage),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${vm.joined}/${vm.capacity}',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: Colors.black54,
-                            ),
+                        const SizedBox(height: 4),
+                        if ((e.location ?? '').isNotEmpty)
+                          Row(
+                            children: [
+                              const Icon(Icons.place_outlined, size: 16, color: AppColors.sage),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  e.location!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.bodyMedium?.copyWith(color: Colors.black54, fontSize: 14),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.people_outline, size: 16, color: AppColors.sage),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${vm.joined}/${vm.capacity}',
+                              style: t.bodyMedium?.copyWith(color: Colors.black54, fontSize: 14),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -509,83 +598,212 @@ class _EventCard extends StatelessWidget {
   }
 }
 
-/// ===== Floating Request FAB =====
-class _RequestFab extends StatelessWidget {
-  final int count;
-  final VoidCallback onTap;
-
-  const _RequestFab({required this.count, required this.onTap});
-
-  static const _btnColor = Color(0xFF5A54EA); // โทนม่วงตามภาพ
-  static const _badgeColor = Color(0xFFE94242);
+class _FabMenu extends StatefulWidget {
+  final VoidCallback onCreate;
+  final VoidCallback onCheckIn;
+  final Color mainColor;
+  const _FabMenu({
+    required this.onCreate,
+    required this.onCheckIn,
+    this.mainColor = AppColors.sage,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // ปุ่มกลม
-          Positioned.fill(
+  State<_FabMenu> createState() => _FabMenuState();
+}
+
+class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _curve;
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 200));
+    _curve = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic, reverseCurve: Curves.easeIn);
+
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    setState(() {
+      _open = !_open;
+      _open ? _ctrl.forward() : _ctrl.reverse();
+    });
+  }
+
+  // ปุ่มย่อย: ขนาดเล็ก, ไม่มี scrim, ระยะสั้นลง
+  Widget _action({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    required double angleDeg,
+    double distance = 72, // สั้นลง
+  }) {
+    final rad = angleDeg * 3.1415926535 / 180.0;
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (_, __) {
+        final offset = Offset.fromDirection(rad, distance * _curve.value);
+        return Transform.translate(
+          offset: offset,
+          child: Opacity(
+            opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
             child: Material(
-              color: AppColors.sage ,
+              color: widget.mainColor,
+              elevation: 3,                       // เงาบางๆ พอ
               shape: const CircleBorder(),
-              elevation: 6,
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: onTap,
-                child: const Center(
-                  child: Icon(Icons.person_add_alt_1, color: Colors.white, size: 28),
-                ),
-              ),
-            ),
-          ),
-          // Badge มุมขวาบน
-          if (count > 0)
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: const BoxDecoration(
-                  color: _badgeColor,
-                  shape: BoxShape.circle,
-                ),
-                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                child: Center(
-                  child: Text(
-                    count > 9 ? '9+' : '$count',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
+                splashColor: Colors.transparent,  // ไม่ให้มีพื้นหลังกระจายตอนกด
+                highlightColor: Colors.transparent,
+                onTap: () {
+                  _toggle();
+                  onTap();
+                },
+                child: Tooltip(
+                  message: tooltip,
+                  child: const SizedBox(            // เล็กลงเป็น 48
+                    width: 48,
+                    height: 48,
+                    child: Icon(Icons.add, size: 22, color: Colors.white), // จะ override ด้านล่าง
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+        );
+      },
+      child: null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // ขนาดปุ่มหลักเล็กลง: ใช้ FloatingActionButton.small
+    return Stack(
+      alignment: Alignment.bottomRight,
+      children: [
+
+        // กลุ่มปุ่มย่อย
+        Padding(
+          padding: const EdgeInsets.only(right: 16, bottom: 16),
+          child: SizedBox(
+            width: 180,
+            height: 180,
+            child: Stack(
+              alignment: Alignment.bottomRight,
+              children: [
+                // เช็คอิน (ประมาณ 220°)
+                AnimatedBuilder(
+                  animation: _curve,
+                  builder: (_, __) {
+                    final rad = 220 * 3.1415926535 / 180.0;
+                    final offset = Offset.fromDirection(rad, 72 * _curve.value);
+                    return Transform.translate(
+                      offset: offset,
+                      child: Opacity(
+                        opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
+                        child: Material(
+                          color: widget.mainColor,
+                          elevation: 3,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            splashColor: Colors.transparent,
+                            highlightColor: Colors.transparent,
+                            onTap: () {
+                              _toggle();
+                              widget.onCheckIn();
+                            },
+                            child: const SizedBox(
+                              width: 50,
+                              height: 50,
+                              child: Icon(Icons.badge_outlined, size: 22, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                // สร้างอีเวนต์ (ประมาณ 270°)
+                AnimatedBuilder(
+                  animation: _curve,
+                  builder: (_, __) {
+                    final rad = 270 * 3.1415926535 / 180.0;
+                    final offset = Offset.fromDirection(rad, 72 * _curve.value);
+                    return Transform.translate(
+                      offset: offset,
+                      child: Opacity(
+                        opacity: _curve.value.clamp(0.0, 1.0).toDouble(),
+                        child: Material(
+                          color: widget.mainColor,
+                          elevation: 3,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            splashColor: Colors.transparent,
+                            highlightColor: Colors.transparent,
+                            onTap: () {
+                              _toggle();
+                              widget.onCreate();
+                            },
+                            child: const SizedBox(
+                              width: 50,
+                              height: 50,
+                              child: Icon(Icons.event_available_rounded, size: 22, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // ปุ่มหลัก (เล็กลง)
+        Padding(
+          padding: const EdgeInsets.only(right: 16, bottom: 16),
+          child: FloatingActionButton(
+            backgroundColor: widget.mainColor,
+            shape: const CircleBorder(),
+            onPressed: _toggle,
+            child: AnimatedRotation(
+              turns: _open ? 0.125 : 0, // หมุน 45°
+              duration: const Duration(milliseconds: 160),
+              child: const Icon(Icons.add, color: Colors.white),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// ===== Mock API =====
+
+// ===== Mock API =====
 class _MockEventApi {
   Future<List<_EventVM>> fetchEvents() async {
     await Future.delayed(const Duration(milliseconds: 700));
     final now = DateTime.now();
 
-    // หลายเดือนภายในปีเดียว + มีหลายปี
     final data = <Map<String, dynamic>>[
-      // ปีนี้: Oct (single-day)
       {
         'id': 'e1',
         'title': 'KU Tech Talk: Flutter for Campus Apps',
         'description': 'Workshop about UI/UX and architecture for campus systems',
-        'category': 'Academic',
+        'category': 'job',
         'role': 'student',
         'location': 'CPSK 3rd Floor, Room 301',
         'startTime': DateTime(now.year, 10, 3, 12).toIso8601String(),
@@ -598,8 +816,6 @@ class _MockEventApi {
         'joined': 0,
         'capacity': 230,
       },
-
-      // ปีนี้: Oct (multi-day)
       {
         'id': 'e2',
         'title': 'Career Day: Tech & Startups',
@@ -616,7 +832,6 @@ class _MockEventApi {
         'commentCount': 12,
         'joined': 45,
         'capacity': 150,
-
         'days': [
           {
             'id': 'e2-d1',
@@ -656,8 +871,6 @@ class _MockEventApi {
           },
         ],
       },
-
-      // ปีนี้: Nov (single-day)
       {
         'id': 'e3',
         'title': 'Freshy Night ${now.year}',
@@ -675,8 +888,6 @@ class _MockEventApi {
         'joined': 120,
         'capacity': 400,
       },
-
-      // ปีนี้: Dec (multi-day)
       {
         'id': 'e4',
         'title': 'Winter Market',
@@ -693,48 +904,7 @@ class _MockEventApi {
         'commentCount': 5,
         'joined': 60,
         'capacity': 250,
-
-        'days': [
-          {
-            'id': 'e4-d1',
-            'date': DateTime(now.year, 12, 20).toIso8601String(),
-            'startTime': DateTime(now.year, 12, 20, 15, 00).toIso8601String(),
-            'endTime': DateTime(now.year, 12, 20, 20, 30).toIso8601String(),
-            'location': 'Main Lawn — Zone A',
-            'title': 'Opening Day & Food Trucks',
-            'description': 'พิธีเปิด 15:30 น. + ขบวน Food Trucks และดนตรีสด',
-            'notes': 'นำกระบอกน้ำส่วนตัว • จุดคัดแยกขยะใกล้ทางเข้า',
-            'mapUrl': 'https://example.com/maps/main-lawn-a',
-            'isFree': true,
-          },
-          {
-            'id': 'e4-d2',
-            'date': DateTime(now.year, 12, 21).toIso8601String(),
-            'startTime': DateTime(now.year, 12, 21, 12, 00).toIso8601String(),
-            'endTime': DateTime(now.year, 12, 21, 21, 00).toIso8601String(),
-            'location': 'Main Lawn — Zone B (Crafts)',
-            'title': 'Handmade & Workshop Day',
-            'description': 'โซนงานคราฟต์ + Workshop ทำเทียนหอม/สลักไม้',
-            'notes': 'รับหน้างาน จำกัด 20 ที่ต่อรอบ',
-            'mapUrl': 'https://example.com/maps/main-lawn-b',
-            'isFree': true,
-          },
-          {
-            'id': 'e4-d3',
-            'date': DateTime(now.year, 12, 22).toIso8601String(),
-            'startTime': DateTime(now.year, 12, 22, 16, 00).toIso8601String(),
-            'endTime': DateTime(now.year, 12, 22, 21, 00).toIso8601String(),
-            'location': 'Auditorium & Main Lawn — Stage',
-            'title': 'Closing Concert & Charity',
-            'description': 'คอนเสิร์ตปิดงาน 19:00 น. + โซนการกุศล',
-            'notes': 'แนะนำมาถึงก่อนเวลา 30 นาที',
-            'mapUrl': 'https://example.com/maps/auditorium',
-            'isFree': true,
-          },
-        ],
       },
-
-      // ปีหน้า: Jan (multi-day)
       {
         'id': 'e5',
         'title': 'Open House ${now.year + 1}',
@@ -751,76 +921,6 @@ class _MockEventApi {
         'commentCount': 1,
         'joined': 10,
         'capacity': 100,
-
-        'days': [
-          {
-            'id': 'e5-d1',
-            'date': DateTime(now.year + 1, 1, 12).toIso8601String(),
-            'startTime': DateTime(now.year + 1, 1, 12, 9, 00).toIso8601String(),
-            'endTime': DateTime(now.year + 1, 1, 12, 15, 00).toIso8601String(),
-            'location': 'Main Gate → Faculty Loop',
-            'title': 'Campus Tour (EN)',
-            'description': 'ทัวร์ภาษาอังกฤษ แนะนำอาคารหลัก + จุดบริการนิสิต',
-            'notes': 'รวมตัว 08:45 ที่ Main Gate',
-            'mapUrl': 'https://example.com/maps/campus-route-en',
-            'isFree': true,
-          },
-          {
-            'id': 'e5-d2',
-            'date': DateTime(now.year + 1, 1, 13).toIso8601String(),
-            'startTime': DateTime(now.year + 1, 1, 13, 10, 00).toIso8601String(),
-            'endTime': DateTime(now.year + 1, 1, 13, 16, 00).toIso8601String(),
-            'location': 'Science Complex — Lab 2',
-            'title': 'Demo Classes: Science & Tech',
-            'description': 'คาบสาธิตวิชา Data Science / Robotics',
-            'notes': 'ลงทะเบียนหน้างานรอบละ 30 ที่นั่ง',
-            'mapUrl': 'https://example.com/maps/science-lab2',
-            'isFree': true,
-          },
-          {
-            'id': 'e5-d3',
-            'date': DateTime(now.year + 1, 1, 14).toIso8601String(),
-            'startTime': DateTime(now.year + 1, 1, 14, 9, 30).toIso8601String(),
-            'endTime': DateTime(now.year + 1, 1, 14, 15, 30).toIso8601String(),
-            'location': 'Auditorium',
-            'title': 'Admissions & Scholarships',
-            'description': 'บรรยายระบบรับสมัคร ทุนการศึกษา และชีวิตในรั้วมหา’ลัย',
-            'notes': 'มีช่วง Q&A พิเศษกับคณาจารย์',
-            'mapUrl': 'https://example.com/maps/auditorium',
-            'isFree': true,
-          },
-          {
-            'id': 'e5-d4',
-            'date': DateTime(now.year + 1, 1, 15).toIso8601String(),
-            'startTime': DateTime(now.year + 1, 1, 15, 11, 00).toIso8601String(),
-            'endTime': DateTime(now.year + 1, 1, 15, 15, 00).toIso8601String(),
-            'location': 'Sports Center',
-            'title': 'Clubs & Activities Fair',
-            'description': 'ชมรม/กิจกรรม นิสิตปัจจุบันพาเดินบูธ',
-            'notes': 'จุดลงทะเบียนสมาชิกชมรมอยู่ทางเข้าซ้ายมือ',
-            'mapUrl': 'https://example.com/maps/sports-center',
-            'isFree': true,
-          },
-        ],
-      },
-
-      // ปีที่แล้ว: Nov (single-day)
-      {
-        'id': 'e0',
-        'title': 'Alumni Meetup ${now.year - 1}',
-        'description': 'Reunion and networking',
-        'category': 'Social',
-        'role': 'alumni',
-        'location': 'Hall B',
-        'startTime': DateTime(now.year, 11, 28, 17).toIso8601String(),
-        'endTime': DateTime(now.year, 11, 28, 21).toIso8601String(),
-        'imageUrl': 'https://picsum.photos/seed/alumni/960/540',
-        'organizer': 'KU Alumni',
-        'isFree': true,
-        'likeCount': 30,
-        'commentCount': 8,
-        'joined': 80,
-        'capacity': 200,
       },
     ];
 
@@ -841,7 +941,6 @@ class _MockEventApi {
       );
     }).toList();
 
-    // ✅ Map days -> EventDayDetail แล้วแนบเข้า VM (ไม่มี null)
     return [
       for (final m in data)
         _EventVM(
@@ -867,8 +966,15 @@ class _MockEventApi {
   }
 }
 
-/// ===== Utilities =====
-
+// ===== Utilities =====
+String _monthLongEn(int m) {
+  const names = [
+    '',
+    'January','February','March','April','May','June','July',
+    'August','September','October','November','December'
+  ];
+  return (m >= 1 && m <= 12) ? names[m] : '';
+}
 String _monthShortEn(int m) {
   const names = [
     '',
@@ -876,19 +982,9 @@ String _monthShortEn(int m) {
   ];
   return (m >= 1 && m <= 12) ? names[m] : '';
 }
-
-String _weekdayShortEn(int weekday) {
-  // DateTime.weekday: 1=Mon ... 7=Sun
-  const names = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  return (weekday >= 1 && weekday <= 7) ? names[weekday] : '';
-}
-
-// English date only: single day or compact range "3–4 Oct 2025"
 String _formatDateRangeDateOnlyEn(DateTime start, DateTime? end) {
   if (end == null ||
-      (start.year == end.year &&
-          start.month == end.month &&
-          start.day == end.day)) {
+      (start.year == end.year && start.month == end.month && start.day == end.day)) {
     return '${start.day} ${_monthShortEn(start.month)} ${start.year}';
   }
   if (start.year == end.year && start.month == end.month) {
