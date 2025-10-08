@@ -9,7 +9,8 @@ import '../../models/event.dart';
 import '../../components/filter_pill.dart';
 import '../../components/filter_sheet.dart';
 import '../profile/profile_page.dart';
-import 'event_details_page.dart'; 
+import 'event_details_page.dart';
+import 'request_page.dart';
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -23,11 +24,20 @@ class _EventsPageState extends State<EventsPage> {
   final _searchCtrl = TextEditingController();
   int _activeFiltersCount = 0;
   FilterSheetResult _filters = const FilterSheetResult();
+  int _pendingRequests = 1; // mock: ใส่จำนวนจริงจาก API ได้
 
   @override
   void initState() {
     super.initState();
     _future = _MockEventApi().fetchEvents();
+    _loadPendingRequests();
+  }
+
+  Future<void> _loadPendingRequests() async {
+    // TODO: เปลี่ยนเป็นเรียก API จริง เช่น GET /events/{id}/requests?status=pending&countOnly=true
+    // final count = await RequestApi().fetchPendingCount(eventId);
+    // setState(() => _pendingRequests = count);
+    setState(() => _pendingRequests = 1); // mock ตามภาพ
   }
 
   @override
@@ -229,6 +239,19 @@ class _EventsPageState extends State<EventsPage> {
           ],
         ),
       ),
+
+      // ===== Floating Request Button =====
+      floatingActionButton: _RequestFab(
+        count: _pendingRequests,
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RequestPage()),
+          );
+          // กลับมาแล้วรีเฟรช badge
+          if (mounted) _loadPendingRequests();
+        },
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
 }
@@ -486,6 +509,69 @@ class _EventCard extends StatelessWidget {
   }
 }
 
+/// ===== Floating Request FAB =====
+class _RequestFab extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _RequestFab({required this.count, required this.onTap});
+
+  static const _btnColor = Color(0xFF5A54EA); // โทนม่วงตามภาพ
+  static const _badgeColor = Color(0xFFE94242);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 64,
+      height: 64,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // ปุ่มกลม
+          Positioned.fill(
+            child: Material(
+              color: AppColors.sage ,
+              shape: const CircleBorder(),
+              elevation: 6,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTap,
+                child: const Center(
+                  child: Icon(Icons.person_add_alt_1, color: Colors.white, size: 28),
+                ),
+              ),
+            ),
+          ),
+          // Badge มุมขวาบน
+          if (count > 0)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: const BoxDecoration(
+                  color: _badgeColor,
+                  shape: BoxShape.circle,
+                ),
+                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                child: Center(
+                  child: Text(
+                    count > 9 ? '9+' : '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// ===== Mock API =====
 class _MockEventApi {
   Future<List<_EventVM>> fetchEvents() async {
@@ -503,7 +589,7 @@ class _MockEventApi {
         'role': 'student',
         'location': 'CPSK 3rd Floor, Room 301',
         'startTime': DateTime(now.year, 10, 3, 12).toIso8601String(),
-        'endTime'  : DateTime(now.year, 10, 3, 14).toIso8601String(),
+        'endTime': DateTime(now.year, 10, 3, 14).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/flutter-campus/960/540',
         'organizer': 'CPSK Club',
         'isFree': true,
@@ -522,7 +608,7 @@ class _MockEventApi {
         'role': 'student',
         'location': 'Exhibition Hall',
         'startTime': DateTime(now.year, 10, 10, 10).toIso8601String(),
-        'endTime'  : DateTime(now.year, 10, 12, 16).toIso8601String(),
+        'endTime': DateTime(now.year, 10, 12, 16).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/career-day/960/540',
         'organizer': 'KU Career Center',
         'isFree': true,
@@ -536,7 +622,7 @@ class _MockEventApi {
             'id': 'e2-d1',
             'date': DateTime(now.year, 10, 10).toIso8601String(),
             'startTime': DateTime(now.year, 10, 10, 10, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 10, 10, 16, 30).toIso8601String(),
+            'endTime': DateTime(now.year, 10, 10, 16, 30).toIso8601String(),
             'location': 'Exhibition Hall — Zone A',
             'title': 'Company Booths & CV Clinic',
             'description': 'บูธบริษัทสายเทค + มุมตรวจเรซูเม่โดย HR',
@@ -548,7 +634,7 @@ class _MockEventApi {
             'id': 'e2-d2',
             'date': DateTime(now.year, 10, 11).toIso8601String(),
             'startTime': DateTime(now.year, 10, 11, 10, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 10, 11, 17, 00).toIso8601String(),
+            'endTime': DateTime(now.year, 10, 11, 17, 00).toIso8601String(),
             'location': 'Exhibition Hall — Theater',
             'title': 'Panel: How to Break into Startups',
             'description': 'พาเนลผู้ก่อตั้ง/วิศวกรจากสตาร์ทอัพ แชร์เส้นทางอาชีพ',
@@ -560,7 +646,7 @@ class _MockEventApi {
             'id': 'e2-d3',
             'date': DateTime(now.year, 10, 12).toIso8601String(),
             'startTime': DateTime(now.year, 10, 12, 13, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 10, 12, 16, 00).toIso8601String(),
+            'endTime': DateTime(now.year, 10, 12, 16, 00).toIso8601String(),
             'location': 'Career Center Lab',
             'title': 'Mock Interview & Portfolio Review',
             'description': 'จำลองสัมภาษณ์ + รีวิวพอร์ตโฟลิโอแบบตัวต่อตัว',
@@ -580,7 +666,7 @@ class _MockEventApi {
         'role': 'student',
         'location': 'Intharajantrasatit Stadium',
         'startTime': DateTime(now.year, 11, 6, 18).toIso8601String(),
-        'endTime'  : DateTime(now.year, 11, 6, 22).toIso8601String(),
+        'endTime': DateTime(now.year, 11, 6, 22).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/freshy-night/960/540',
         'organizer': 'KU Student Union',
         'isFree': false,
@@ -599,7 +685,7 @@ class _MockEventApi {
         'role': 'student',
         'location': 'Main Lawn',
         'startTime': DateTime(now.year, 12, 20, 15).toIso8601String(),
-        'endTime'  : DateTime(now.year, 12, 22, 21).toIso8601String(),
+        'endTime': DateTime(now.year, 12, 22, 21).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/winter-market/960/540',
         'organizer': 'KU Volunteers',
         'isFree': true,
@@ -613,7 +699,7 @@ class _MockEventApi {
             'id': 'e4-d1',
             'date': DateTime(now.year, 12, 20).toIso8601String(),
             'startTime': DateTime(now.year, 12, 20, 15, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 12, 20, 20, 30).toIso8601String(),
+            'endTime': DateTime(now.year, 12, 20, 20, 30).toIso8601String(),
             'location': 'Main Lawn — Zone A',
             'title': 'Opening Day & Food Trucks',
             'description': 'พิธีเปิด 15:30 น. + ขบวน Food Trucks และดนตรีสด',
@@ -625,7 +711,7 @@ class _MockEventApi {
             'id': 'e4-d2',
             'date': DateTime(now.year, 12, 21).toIso8601String(),
             'startTime': DateTime(now.year, 12, 21, 12, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 12, 21, 21, 00).toIso8601String(),
+            'endTime': DateTime(now.year, 12, 21, 21, 00).toIso8601String(),
             'location': 'Main Lawn — Zone B (Crafts)',
             'title': 'Handmade & Workshop Day',
             'description': 'โซนงานคราฟต์ + Workshop ทำเทียนหอม/สลักไม้',
@@ -637,7 +723,7 @@ class _MockEventApi {
             'id': 'e4-d3',
             'date': DateTime(now.year, 12, 22).toIso8601String(),
             'startTime': DateTime(now.year, 12, 22, 16, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year, 12, 22, 21, 00).toIso8601String(),
+            'endTime': DateTime(now.year, 12, 22, 21, 00).toIso8601String(),
             'location': 'Auditorium & Main Lawn — Stage',
             'title': 'Closing Concert & Charity',
             'description': 'คอนเสิร์ตปิดงาน 19:00 น. + โซนการกุศล',
@@ -657,7 +743,7 @@ class _MockEventApi {
         'role': 'guest',
         'location': 'KU Main Gate',
         'startTime': DateTime(now.year + 1, 1, 12, 9).toIso8601String(),
-        'endTime'  : DateTime(now.year + 1, 1, 15, 15).toIso8601String(),
+        'endTime': DateTime(now.year + 1, 1, 15, 15).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/openhouse/960/540',
         'organizer': 'KU PR',
         'isFree': true,
@@ -671,7 +757,7 @@ class _MockEventApi {
             'id': 'e5-d1',
             'date': DateTime(now.year + 1, 1, 12).toIso8601String(),
             'startTime': DateTime(now.year + 1, 1, 12, 9, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year + 1, 1, 12, 15, 00).toIso8601String(),
+            'endTime': DateTime(now.year + 1, 1, 12, 15, 00).toIso8601String(),
             'location': 'Main Gate → Faculty Loop',
             'title': 'Campus Tour (EN)',
             'description': 'ทัวร์ภาษาอังกฤษ แนะนำอาคารหลัก + จุดบริการนิสิต',
@@ -683,7 +769,7 @@ class _MockEventApi {
             'id': 'e5-d2',
             'date': DateTime(now.year + 1, 1, 13).toIso8601String(),
             'startTime': DateTime(now.year + 1, 1, 13, 10, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year + 1, 1, 13, 16, 00).toIso8601String(),
+            'endTime': DateTime(now.year + 1, 1, 13, 16, 00).toIso8601String(),
             'location': 'Science Complex — Lab 2',
             'title': 'Demo Classes: Science & Tech',
             'description': 'คาบสาธิตวิชา Data Science / Robotics',
@@ -695,7 +781,7 @@ class _MockEventApi {
             'id': 'e5-d3',
             'date': DateTime(now.year + 1, 1, 14).toIso8601String(),
             'startTime': DateTime(now.year + 1, 1, 14, 9, 30).toIso8601String(),
-            'endTime'  : DateTime(now.year + 1, 1, 14, 15, 30).toIso8601String(),
+            'endTime': DateTime(now.year + 1, 1, 14, 15, 30).toIso8601String(),
             'location': 'Auditorium',
             'title': 'Admissions & Scholarships',
             'description': 'บรรยายระบบรับสมัคร ทุนการศึกษา และชีวิตในรั้วมหา’ลัย',
@@ -707,7 +793,7 @@ class _MockEventApi {
             'id': 'e5-d4',
             'date': DateTime(now.year + 1, 1, 15).toIso8601String(),
             'startTime': DateTime(now.year + 1, 1, 15, 11, 00).toIso8601String(),
-            'endTime'  : DateTime(now.year + 1, 1, 15, 15, 00).toIso8601String(),
+            'endTime': DateTime(now.year + 1, 1, 15, 15, 00).toIso8601String(),
             'location': 'Sports Center',
             'title': 'Clubs & Activities Fair',
             'description': 'ชมรม/กิจกรรม นิสิตปัจจุบันพาเดินบูธ',
@@ -727,7 +813,7 @@ class _MockEventApi {
         'role': 'alumni',
         'location': 'Hall B',
         'startTime': DateTime(now.year, 11, 28, 17).toIso8601String(),
-        'endTime'  : DateTime(now.year, 11, 28, 21).toIso8601String(),
+        'endTime': DateTime(now.year, 11, 28, 21).toIso8601String(),
         'imageUrl': 'https://picsum.photos/seed/alumni/960/540',
         'organizer': 'KU Alumni',
         'isFree': true,

@@ -3,17 +3,19 @@ import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
 import 'explore/explore_page.dart';
-import 'createpost/add_post_page.dart';
+import 'createpost/add_post_page.dart';      // ใช้กับปุ่มกลาง
 import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';
+import 'profile/profile_page.dart';         // << เพิ่มโปรไฟล์
 
 class AppShell extends StatefulWidget {
   final int initialIndex;
   const AppShell({super.key, this.initialIndex = 0});
 
-  // 🔑 เผื่ออยากเรียกจากภายนอก
+  // 🔑 แยก navigator ต่อแท็บ
   static final homeNavKey = GlobalKey<NavigatorState>();
   static final exploreNavKey = GlobalKey<NavigatorState>();
+  static final profileNavKey = GlobalKey<NavigatorState>(); // << เพิ่ม
   static final eventsNavKey = GlobalKey<NavigatorState>();
 
   @override
@@ -23,10 +25,8 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   late int index;
 
-  // บันทึกว่าหน้าไหนถูกสร้างแล้วบ้าง (เริ่มที่หน้าแรก)
+  // เริ่มต้นสร้างเฉพาะแท็บแรก
   final _built = <bool>[true, false, false, false];
-
-  // เก็บ instance ของแต่ละหน้า (สร้างเมื่อถูกใช้งานครั้งแรก)
   final List<Widget?> _pages = [null, null, null, null];
 
   @override
@@ -47,11 +47,17 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  // Explore ใช้ shell เดิมที่คุณมี พร้อมส่ง key เข้าไป
   Widget _exploreTab() => ExploreTabShell(navKey: AppShell.exploreNavKey);
 
-  // Add เป็นหน้าเดี่ยว ไม่ต้องมี navigator แยก
-  Widget _addTab() => const AddPostPage();
+  Widget _profileTab() { // << ใหม่ แทนตำแหน่งเดิมของ Add
+    return Navigator(
+      key: AppShell.profileNavKey,
+      onGenerateRoute: (settings) => MaterialPageRoute(
+        settings: const RouteSettings(name: '/profile/root'),
+        builder: (_) => const ProfilePage(),
+      ),
+    );
+  }
 
   Widget _eventsTab() {
     return Navigator(
@@ -69,10 +75,10 @@ class _AppShellState extends State<AppShell> {
         return _homeTab();
       case 1:
         return _exploreTab();
-      case 2:
-        return _addTab();
-      case 3:
+      case 2: 
         return _eventsTab();
+      case 3:
+        return _profileTab();
       default:
         return _homeTab();
     }
@@ -90,9 +96,14 @@ class _AppShellState extends State<AppShell> {
           (r) => r.settings.name == '/explore/root' || r.isFirst,
         );
         break;
-      case 3:
+      case 2: // << โปรไฟล์
         AppShell.eventsNavKey.currentState?.popUntil(
           (r) => r.settings.name == '/events/root' || r.isFirst,
+        );
+        break;
+      case 3:
+        AppShell.profileNavKey.currentState?.popUntil(
+          (r) => r.settings.name == '/profile/root' || r.isFirst,
         );
         break;
     }
@@ -110,16 +121,32 @@ class _AppShellState extends State<AppShell> {
         }),
       ),
       bottomNavigationBar: BottomDockNav(
+        key: UniqueKey(),                 // กันค้างค่าเดิมตอน hot reload
         index: index,
+        // รายการแท็บ: ซ้าย = Home, Explore | ขวา = Profile, Events
         items: const [
-          BottomDockItem(icon: Icons.home_filled, label: 'Home'),
-          BottomDockItem(icon: Icons.search_rounded, label: 'Explore'),
-          BottomDockItem(icon: Icons.add_box_rounded, label: 'Add'),
-          BottomDockItem(icon: Icons.event_rounded, label: 'Events'),
+          BottomDockItem(icon: Icons.home_filled,      label: 'Home'),
+          BottomDockItem(icon: Icons.search_rounded,   label: 'Explore'),
+          BottomDockItem(icon: Icons.event_rounded,    label: 'Events'),  
+          BottomDockItem(icon: Icons.person_outline,   label: 'Profile'), 
         ],
+        // ให้ปุ่มกลางเป็น Add Post
+        onCenterTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const AddPostPage()),
+          );
+        },
+        centerLabel: 'Add Post',
+        centerIcon: Icons.add,
+        // ดัน Explore/Events ให้เข้าใกล้ปุ่มกลาง
+        centerGap: 40,     // ลดได้อีกเป็น 40 ถ้าอยากชิดขึ้น
+        itemSpacing: 15,
+        // ถ้าใช้ธีมเดิมโทนเขียว ให้ปลดคอมเมนต์ 3 บรรทัดนี้
+        // barColor: AppColors.sage,
+        // activeColor: Colors.white,
+        // inactiveColor: Colors.white70,
         onTap: (i) {
           if (i == index) {
-            // แตะแท็บเดิม -> pop ถึงหน้ารากของแท็บนั้น
             _popToRootOfTab(i);
             return;
           }
@@ -127,7 +154,6 @@ class _AppShellState extends State<AppShell> {
             index = i;
             _built[i] = true;
           });
-          // สลับแท็บแล้ว pop ถึงรากในเฟรมถัดไป (ให้ navigator พร้อมก่อน)
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _popToRootOfTab(i);
           });
