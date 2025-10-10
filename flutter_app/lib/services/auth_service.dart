@@ -9,19 +9,16 @@ class AuthService {
   AuthService._();
   static final AuthService I = AuthService._();
 
-  // Base like http://127.0.0.1:3000 (no trailing /api here)
+  // Base like http://127.0.0.1:8000 (main-webbase)
   final String base = const String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://127.0.0.1:3000',
+    defaultValue: 'http://127.0.0.1:8000',
   );
 
   String? _token;
   bool _inited = false;
 
-  String get apiBase {
-    final b = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
-    return '$b/api';
-  }
+  String get apiBase => base.endsWith('/') ? base.substring(0, base.length - 1) : base;
 
   String? get token => _token;
   bool get isAuthed => (_token != null && _token!.isNotEmpty);
@@ -65,9 +62,9 @@ class AuthService {
     await _saveToken(null);
   }
 
-  /// POST /api/auth/login { email, password } -> { access_token }
+  /// POST /login { email, password } -> { accessToken }
   Future<void> login(String email, String password) async {
-    final uri = apiUri('/auth/login');
+    final uri = apiUri('/login');
     final res = await http
         .post(
           uri,
@@ -80,16 +77,16 @@ class AuthService {
       throw Exception('Login failed: ${res.statusCode} ${res.body}');
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final tok = (data['access_token'] ?? data['accessToken'])?.toString();
+    final tok = (data['accessToken'] ?? data['access_token'])?.toString();
     if (tok == null || tok.isEmpty) {
       throw Exception('No access token');
     }
     await _saveToken(tok);
   }
 
-  /// GET /api/auth/me (verifies token and returns claims)
+  /// GET /users/myprofile (verifies token and returns profile)
   Future<Map<String, dynamic>> me() async {
-    final uri = apiUri('/auth/me');
+    final uri = apiUri('/users/myprofile');
     final res = await http
         .get(uri, headers: headers())
         .timeout(const Duration(seconds: 12));

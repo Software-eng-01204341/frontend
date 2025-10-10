@@ -13,8 +13,10 @@ class Post {
   final DateTime timeStamp;          // from "time_stamp" or "Date"
 
   // ✅ NEW: optional media
-  final String? picture;             // "picture" | "image" | "photo" | first of "images"
-  final String? video;               // "video" | "video_url" | "media_video"
+  final String? picture;             // first image (for quick access)
+  final String? video;               // first video (for quick access)
+  final List<String> images;         // all images
+  final List<String> videos;         // all videos
 
   const Post({
     required this.id,
@@ -30,6 +32,8 @@ class Post {
     required this.timeStamp,
     this.picture,
     this.video,
+    this.images = const [],
+    this.videos = const [],
   });
 
   static String _readId(dynamic v) {
@@ -68,7 +72,7 @@ class Post {
     return '';
   }
 
-  static String? _readMedia(dynamic j, List<String> keys) {
+  static String? _readMediaFirst(dynamic j, List<String> keys) {
     for (final k in keys) {
       final v = (j as Map<String, dynamic>)[k];
       if (v == null) continue;
@@ -78,12 +82,17 @@ class Post {
     return null;
   }
 
+  static bool _looksImage(String url) =>
+      RegExp(r"\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?", caseSensitive: false).hasMatch(url);
+  static bool _looksVideo(String url) =>
+      RegExp(r"\.(mp4|mov|webm|mkv|avi|m3u8|m4v)(\?.*)?", caseSensitive: false).hasMatch(url);
+
   factory Post.fromJson(Map<String, dynamic> j) {
     final authorRolesRaw = j['author_roles'] ?? j['Roles'];
     final visibilityRaw  = j['visibility_roles'];
     final profile        = j['profile_pic'] ?? j['profile pic'];
-    // Support new backend field name 'timestamp'
-    final dateRaw        = j['timestamp'] ?? j['time_stamp'] ?? j['Date'];
+    // Support new backend field names
+    final dateRaw        = j['created_at'] ?? j['timestamp'] ?? j['time_stamp'] ?? j['Date'];
 
     // posted_as -> derive label for display if available
     String? _postedAsLabel() {
@@ -105,8 +114,25 @@ class Post {
     final postedAs = _postedAsLabel();
 
     // ✅ NEW: read media from multiple possible keys
-    final picture = _readMedia(j, ['picture', 'image', 'photo', 'images']);
-    final video   = _readMedia(j, ['video', 'video_url', 'media_video']);
+    final picture = _readMediaFirst(j, ['picture', 'image', 'photo', 'images', 'media']);
+    final video   = _readMediaFirst(j, ['video', 'video_url', 'media_video']);
+
+    // Gather all images/videos into arrays (prefer 'media' if present)
+    final imgs = <String>[];
+    final vids = <String>[];
+    final media = j['media'];
+    if (media is List) {
+      for (final m in media) {
+        if (m == null) continue;
+        final s = m.toString().trim();
+        if (s.isEmpty) continue;
+        if (_looksImage(s)) imgs.add(s);
+        else if (_looksVideo(s)) vids.add(s);
+      }
+    }
+    // Fallback to single fields if lists are empty
+    if (imgs.isEmpty && picture != null) imgs.add(picture);
+    if (vids.isEmpty && video != null) vids.add(video);
 
     return Post(
       id: _readId(j['_id']),
@@ -114,9 +140,9 @@ class Post {
       profilePic: (profile ?? '').toString(),
       username: (j['username'] ?? j['name'] ?? j['uid'] ?? '').toString(),
       category: _firstCategory(j['category']),
-      message: (j['message'] ?? '').toString(),
+      message: (j['message'] ?? j['post_text'] ?? j['postText'] ?? '').toString(),
       likeCount: _toInt(j['like_count'] ?? j['likes']),
-      comment: _toInt(j['comment']),
+      comment: _toInt(j['comment'] ?? j['comment_count']),
       authorRoles: postedAs != null
           ? <String>[postedAs]
           : _toStringList(authorRolesRaw),
@@ -124,6 +150,8 @@ class Post {
       timeStamp: _readDate(dateRaw),
       picture: picture,
       video: video,
+      images: imgs,
+      videos: vids,
     );
   }
 

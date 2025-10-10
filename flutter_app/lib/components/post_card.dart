@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
 import 'package:flutter_app/models/post.dart' as models;
+import 'package:video_player/video_player.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:http/http.dart' as http;
+import 'dart:typed_data';
 
 /// ประเภทสื่อ
 enum _MediaKind { image, video }
@@ -24,6 +28,46 @@ class _MediaGallery extends StatefulWidget {
 class _MediaGalleryState extends State<_MediaGallery> {
   final _controller = PageController();
   int _index = 0;
+
+  void _showImageOverlay(String url) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (_) => GestureDetector(
+        onTap: () => Navigator.of(context).maybePop(),
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                clipBehavior: Clip.none,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: _SmartImage(url: url, fit: BoxFit.contain, darkBg: true),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.close, color: Colors.white, size: 28),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showVideoOverlay(String url) {
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black87,
+      builder: (_) => _VideoOverlay(url: url),
+    );
+  }
 
   @override
   void dispose() {
@@ -74,40 +118,213 @@ class _MediaGalleryState extends State<_MediaGallery> {
   Widget _buildItem(_MediaItem it) {
     if (it.kind == _MediaKind.image) {
       final isAsset = it.src.startsWith('assets/');
-      final img = isAsset
-          ? Image.asset(it.src, fit: BoxFit.cover)
-          : Image.network(
-              it.src,
-              // กันบางโฮสต์ 403 (เช่น picsum ในบางเคส)
-              headers: const {'User-Agent': 'Mozilla/5.0'},
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Center(
-                child: Icon(Icons.broken_image, size: 40, color: Colors.black45),
-              ),
-            );
-      return Container(color: Colors.black12, child: img);
+      if (isAsset) {
+        return GestureDetector(
+          onTap: () => _showImageOverlay(it.src),
+          child: Container(color: Colors.black12, child: Image.asset(it.src, fit: BoxFit.cover)),
+        );
+      }
+      return GestureDetector(
+        onTap: () => _showImageOverlay(it.src),
+        child: Container(
+          color: Colors.black12,
+          child: _SmartImage(url: it.src, fit: BoxFit.cover),
+        ),
+      );
     } else {
-      // วิดีโอ: placeholder (จะสลับเป็น video_player ภายหลังได้)
-      return Container(
-        color: Colors.black12,
-        child: Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.play_circle_fill, size: 44, color: Colors.black87),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  it.src,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.black87),
+      // วิดีโอ: แสดง overlay player เมื่อกด
+      return InkWell(
+        onTap: () => _showVideoOverlay(it.src),
+        child: Container(
+          color: Colors.black12,
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.play_circle_fill, size: 44, color: Colors.black87),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    it.src,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.black87),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
+  }
+}
+
+// ======= Simple video overlay using video_player =======
+class _VideoOverlay extends StatefulWidget {
+  final String url;
+  const _VideoOverlay({required this.url});
+  @override
+  State<_VideoOverlay> createState() => _VideoOverlayState();
+}
+
+class _VideoOverlayState extends State<_VideoOverlay> {
+  late final VideoPlayerController _controller;
+  bool _init = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.networkUrl(
+      Uri.parse(widget.url),
+      httpHeaders: const {'User-Agent': 'Mozilla/5.0'},
+    );
+    _controller.initialize().then((_) {
+      if (mounted) setState(() => _init = true);
+      _controller.play();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Center(
+          child: AspectRatio(
+            aspectRatio: _init && _controller.value.aspectRatio > 0
+                ? _controller.value.aspectRatio
+                : 16 / 9,
+            child: _init
+                ? VideoPlayer(_controller)
+                : const Center(child: CircularProgressIndicator(color: Colors.white)),
+          ),
+        ),
+        Positioned(
+          right: 12,
+          top: 12,
+          child: IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.close, color: Colors.white, size: 28),
+          ),
+        ),
+        Positioned(
+          bottom: 24,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                onPressed: () {
+                  if (_controller.value.isPlaying) {
+                    _controller.pause();
+                  } else {
+                    _controller.play();
+                  }
+                  setState(() {});
+                },
+                icon: Icon(
+                  _controller.value.isPlaying ? Icons.pause_circle : Icons.play_circle,
+                  color: Colors.white,
+                  size: 42,
+                ),
+              )
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ======= SmartImage: resilient image loader with fallbacks =======
+class _SmartImage extends StatefulWidget {
+  final String url;
+  final BoxFit fit;
+  final bool darkBg; // change error icon color
+  const _SmartImage({required this.url, this.fit = BoxFit.cover, this.darkBg = false});
+
+  @override
+  State<_SmartImage> createState() => _SmartImageState();
+}
+
+class _SmartImageState extends State<_SmartImage> {
+  Uint8List? _bytes;
+  bool _triedBytes = false;
+  String? _mimeType; // e.g., image/jpeg, image/svg+xml
+
+  bool get _isSvg => widget.url.toLowerCase().trim().endsWith('.svg');
+
+  Future<void> _loadBytes() async {
+    if (_triedBytes || _bytes != null) return;
+    _triedBytes = true;
+    try {
+      if (widget.url.startsWith('data:')) {
+        // data URI: data:[<mediatype>][;base64],<data>
+        final data = UriData.fromString(widget.url);
+        if (mounted) {
+          setState(() {
+            _bytes = data.contentAsBytes();
+            _mimeType = data.mimeType;
+          });
+        }
+        return;
+      }
+      final uri = Uri.parse(widget.url);
+      final res = await http
+          .get(uri, headers: const {'User-Agent': 'Mozilla/5.0'})
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200 && mounted) {
+        setState(() {
+          _bytes = res.bodyBytes;
+          final ct = res.headers['content-type'];
+          _mimeType = ct != null ? ct.split(';').first.trim().toLowerCase() : null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isSvg) {
+      // SVG: let flutter_svg handle; it supports network with headers
+      return SvgPicture.network(
+        widget.url,
+        headers: const {'User-Agent': 'Mozilla/5.0'},
+        fit: widget.fit,
+        placeholderBuilder: (_) => const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_bytes != null) {
+      // If bytes come from network, honor MIME type
+      if ((_mimeType ?? '').contains('svg')) {
+        return SvgPicture.memory(_bytes!, fit: widget.fit);
+      }
+      if (_mimeType == null || _mimeType!.startsWith('image') || _mimeType == 'application/octet-stream') {
+        return Image.memory(_bytes!, fit: widget.fit);
+      }
+      // Not an image → show fallback icon
+      return Center(
+        child: Icon(Icons.broken_image, size: 40, color: widget.darkBg ? Colors.white70 : Colors.black45),
+      );
+    }
+    return Image.network(
+      widget.url,
+      headers: const {'User-Agent': 'Mozilla/5.0'},
+      fit: widget.fit,
+      errorBuilder: (_, __, ___) {
+        // Fallback: fetch via http client (handles some hotlink protections)
+        _loadBytes();
+        return Center(
+          child: Icon(Icons.broken_image, size: 40, color: widget.darkBg ? Colors.white70 : Colors.black45),
+        );
+      },
+    );
   }
 }
 
@@ -152,11 +369,17 @@ class PostCard extends StatelessWidget {
 
     // สร้างรายการสื่อ (รูป/วิดีโอ)
     final media = <_MediaItem>[];
-    if (post.picture != null && post.picture!.isNotEmpty) {
-      media.add(_MediaItem(_MediaKind.image, post.picture!));
-    }
-    if (post.video != null && post.video!.isNotEmpty) {
-      media.add(_MediaItem(_MediaKind.video, post.video!));
+    // Use full lists if available
+    if (post.images.isNotEmpty || post.videos.isNotEmpty) {
+      media.addAll(post.images.map((u) => _MediaItem(_MediaKind.image, u)));
+      media.addAll(post.videos.map((u) => _MediaItem(_MediaKind.video, u)));
+    } else {
+      if (post.picture != null && post.picture!.isNotEmpty) {
+        media.add(_MediaItem(_MediaKind.image, post.picture!));
+      }
+      if (post.video != null && post.video!.isNotEmpty) {
+        media.add(_MediaItem(_MediaKind.video, post.video!));
+      }
     }
 
     Widget card = Container(
@@ -204,14 +427,18 @@ class PostCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
+                      const SizedBox(height: 2),
+                      Text(
+                        'uid: ${post.userId.isNotEmpty ? post.userId : '—'}',
+                        style: const TextStyle(fontSize: 10, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: [
                           if (post.category.isNotEmpty) _Chip(text: post.category),
-                          if (post.authorRoles.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            _Chip(text: post.authorRoles.first),
-                          ],
+                          if (post.authorRoles.isNotEmpty) _Chip(text: 'Post as: ${post.authorRoles.first}'),
                         ],
                       ),
                     ],

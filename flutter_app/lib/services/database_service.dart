@@ -36,29 +36,25 @@ class DatabaseService {
         .timeout(const Duration(seconds: 12));
   }
 
-  // ---------- New API: /api/posts (Fiber backend) ----------
-  // Returns array only (no wrapper). We convert to PagedResult.
+  // ---------- Posts (main-webbase) ----------
+  // GET /posts?limit=&cursor=
   Future<PagedResult<Post>> getPostsPage({int page = 1, int limit = 20}) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/posts')
-        .replace(queryParameters: {'page': '$page', 'limit': '$limit'});
-
-    // Attach Authorization header if logged in
+    final uri = _buildUri('/posts', {'limit': '$limit'});
     final res = await _get(uri);
-
     if (res.statusCode != 200) {
       throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
     }
-
-    final data = jsonDecode(res.body);
-    if (data is! List) {
-      throw const HttpException('Unexpected posts response shape');
-    }
-    final items = data
+    final body = jsonDecode(res.body);
+    final list = (body is Map<String, dynamic>)
+        ? (body['items'] ?? body['Items'] ?? body['data']) as List<dynamic>
+        : (body is List ? body : const []);
+    final items = list
         .whereType<Map<String, dynamic>>()
         .map((j) => Post.fromJson(j))
         .toList();
-    final String? next = items.length >= limit ? '${page + 1}' : null;
+    final String? next = (body is Map<String, dynamic>)
+        ? (body['next_cursor'] ?? body['NextCursor'] ?? body['nextCursor'])?.toString()
+        : null;
     return PagedResult(items: items, nextCursor: next);
   }
 
@@ -71,16 +67,20 @@ class DatabaseService {
     int limit = 20,
     String? cursor,
   }) async {
-    final uri = _buildUri('/post', {
-      'q': q,
-      'filters': (filters?.isNotEmpty ?? false) ? filters!.join(',') : null,
-      'category': category,
-      'role': role,
-      'sort': sort,
+    // Map to /posts (filters not supported server-side; keep client-only)
+    final uri = _buildUri('/posts', {
       'limit': '$limit',
       'cursor': cursor,
     });
-    return _getPaged(uri, (j) => Post.fromJson(j));
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final map = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = (map['items'] ?? map['Items'] ?? map['data']) as List<dynamic>;
+    final items = list.map((e) => Post.fromJson(e as Map<String, dynamic>)).toList();
+    final next = (map['next_cursor'] ?? map['NextCursor'] ?? map['nextCursor'])?.toString();
+    return PagedResult(items: items, nextCursor: next);
   }
 
   Future<PagedResult<Post>> searchHashtags({
@@ -106,17 +106,9 @@ class DatabaseService {
     int limit = 20,
     String? cursor,
   }) async {
-    // เช่นถ้า backend จริงใช้ /events ให้แก้ตรงนี้เป็น '/events'
-    final uri = _buildUri('/Event', {
-      'q': q,
-      'filters': (filters?.isNotEmpty ?? false) ? filters!.join(',') : null,
-      'category': category,
-      'role': role,
-      'sort': sort,
-      'limit': '$limit',
-      'cursor': cursor,
-    });
-    return _getPaged(uri, (j) => AppEvent.fromJson(j));
+    // Backend returns array (no paging). Wrap as single page.
+    final list = await getEventsFiberList();
+    return PagedResult(items: list, nextCursor: null);
   }
 
   Future<PagedResult<T>> _getPaged<T>(
@@ -135,7 +127,7 @@ class DatabaseService {
     final list = (map['items'] ?? map['data']) as List<dynamic>;
     final items =
         list.map((e) => fromJson(e as Map<String, dynamic>)).toList();
-    final next = map['nextCursor'] as String?;
+    final next = (map['nextCursor'] ?? map['next_cursor']) as String?;
     return PagedResult(items: items, nextCursor: next);
   }
 
@@ -223,8 +215,7 @@ class DatabaseService {
 
   // ---------- Users ----------
   Future<Map<String, dynamic>> getMeFiber() async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/user/me');
+    final uri = _buildUri('/users/myprofile', {});
 
     final res = await _get(uri);
 
@@ -236,45 +227,32 @@ class DatabaseService {
   }
 
   // ---------- Memberships ----------
-  // GET /api/memberships?user=<ref>&active=true|false|all&org_path=/...&position_key=...
-  Future<List<Map<String, dynamic>>> getMembershipsFiber({
-    String? userRef,
-    String active = 'true',
-    String? orgPath,
-    String? positionKey,
-  }) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/memberships').replace(queryParameters: {
-      if (userRef != null && userRef.isNotEmpty) 'user': userRef,
-      if (active.isNotEmpty) 'active': active,
-      if (orgPath != null && orgPath.isNotEmpty) 'org_path': orgPath,
-      if (positionKey != null && positionKey.isNotEmpty) 'position_key': positionKey,
-    });
-    final res = await _get(uri);
-    if (res.statusCode != 200) {
-      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
-    }
-    final data = jsonDecode(res.body);
-    if (data is! List) return const <Map<String, dynamic>>[];
-    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
-  }
-
+  // No direct endpoint to list memberships by user. Derive from my profile.
   Future<List<Map<String, dynamic>>> getMyMembershipsFiber({String active = 'true'}) async {
-    final me = await getMeFiber();
-    final oid = (me['_id'] ?? me['oid'] ?? '').toString();
-    if (oid.isEmpty) return const <Map<String, dynamic>>[];
-    return getMembershipsFiber(userRef: oid, active: active);
+    final prof = await getMeFiber();
+    final mems = (prof['memberships'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    // Normalize to { org_path, position_key, active }
+    return mems.map((m) {
+      final orgPath = (m['org_unit']?['org_path'] ?? m['org']?['org_path'] ?? m['org_path'])?.toString();
+      final posKey  = (m['position']?['key'] ?? m['position_key'])?.toString();
+      final id = '${orgPath ?? ''}::${posKey ?? ''}';
+      return {
+        '_id': id,
+        'org_path': orgPath ?? '',
+        'position_key': posKey ?? '',
+        'active': true,
+      };
+    }).toList();
   }
 
   // ---------- Org units ----------
-  // GET /api/org/units/tree?start=&depth=&lang=
+  // GET /org/units/tree?start=&depth=&lang=
   Future<List<Map<String, dynamic>>> getOrgTreeFiber({String? start, int? depth, String? lang}) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     final qp = <String, String>{};
     if (start != null && start.isNotEmpty) qp['start'] = start;
     if (depth != null && depth > 0) qp['depth'] = '$depth';
     if (lang != null && lang.isNotEmpty) qp['lang'] = lang;
-    final uri = Uri.parse('$b/api/org/units/tree').replace(queryParameters: qp);
+    final uri = _buildUri('/org/units/tree', qp);
     final res = await _get(uri);
     if (res.statusCode != 200) {
       throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
@@ -285,28 +263,30 @@ class DatabaseService {
   }
 
   // ---------- Posts (Fiber) ----------
-  // POST /api/posts
+  // POST /posts (CreatePostDTO)
   Future<Map<String, dynamic>> createPostFiber({
-    required String uid,
-    required String name,
-    required String username,
+    required String uid, // kept for callers; not sent
+    required String name, // kept for callers; not sent
+    required String username, // kept; not sent
     required String message,
     Map<String, dynamic>? postedAs, // { org_path, position_key, label? }
     Map<String, dynamic>? visibility, // { access, audience? }
     String? orgOfContent,
     String? status,
   }) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/posts');
+    final uri = _buildUri('/posts', {});
     final body = <String, dynamic>{
-      'uid': uid,
-      'name': name,
-      'username': username,
-      'message': message,
-      if (postedAs != null) 'posted_as': postedAs,
-      if (visibility != null) 'visibility': visibility,
+      'postText': message,
+      if (postedAs != null) 'postAs': {
+        'org_path': postedAs['org_path'],
+        'position_key': postedAs['position_key'],
+        if (postedAs['label'] != null) 'label': postedAs['label'],
+      },
+      'visibility': {
+        'access': (visibility?['access'] ?? 'public'),
+        if (visibility?['audience'] != null) 'audience': visibility!['audience'],
+      },
       if (orgOfContent != null && orgOfContent.isNotEmpty) 'org_of_content': orgOfContent,
-      if (status != null && status.isNotEmpty) 'status': status,
     };
     final res = await _client
         .post(uri, headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}), body: jsonEncode(body))
@@ -317,10 +297,9 @@ class DatabaseService {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  // GET /api/users/:id  (id is Mongo ObjectID string, not int)
+  // GET /users/profile/:id  (id is Mongo ObjectID string)
   Future<Map<String, dynamic>> getUserByObjectIdFiber(String objectId) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/users/${Uri.encodeComponent(objectId)}');
+    final uri = _buildUri('/users/profile/${Uri.encodeComponent(objectId)}', {});
 
     final res = await _get(uri);
 
@@ -331,18 +310,17 @@ class DatabaseService {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  // ---------- Events (Fiber direct list) ----------
-  // GET /api/event -> [ { event: {...}, schedules: [...] }, ... ]
+  // ---------- Events (main-webbase direct list) ----------
+  // GET /event -> [ { event: {...}, schedules: [...] }, ... ]
   Future<List<AppEvent>> getEventsFiberList() async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/api/event');
+    final uri = _buildUri('/event', {});
     final res = await _get(uri);
     if (res.statusCode != 200) {
       throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
     }
     final data = jsonDecode(res.body);
     if (data is! List) {
-      throw const HttpException('Unexpected response shape for /api/event');
+      throw const HttpException('Unexpected response shape for /event');
     }
 
     DateTime? _parseTime(dynamic v) {
@@ -372,12 +350,15 @@ class DatabaseService {
         loc = _str(s0['location']);
       }
 
+      final postedAs = (ev['posted_as'] as Map?)?.cast<String, dynamic>();
+      final postedLabel = (postedAs?['label'] ?? postedAs?['tag'] ?? postedAs?['position_key'])?.toString();
+
       items.add(AppEvent(
         id: _str(ev['id']) ?? _str(ev['_id']) ?? '',
         title: _str(ev['topic']) ?? '(untitled)',
         description: _str(ev['description']),
         category: null,
-        role: null,
+        role: postedLabel, // show organizer role/tag on card chips
         location: loc,
         startTime: start,
         endTime: end,

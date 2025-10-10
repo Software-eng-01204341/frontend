@@ -67,7 +67,7 @@ class _HomePageState extends State<HomePage> {
     setState(() => _loading = true);
 
     try {
-      final page = await _db.getPostsPage(page: 1, limit: _pageSize);
+      final page = await _db.getPosts(limit: _pageSize);
       setState(() {
         _posts = page.items;
         _nextCursor = page.nextCursor;
@@ -92,8 +92,7 @@ class _HomePageState extends State<HomePage> {
     setState(() => _fetchingMore = true);
 
     try {
-      final nextPage = int.tryParse(_nextCursor!) ?? 2;
-      final page = await _db.getPostsPage(page: nextPage, limit: _pageSize);
+      final page = await _db.getPosts(limit: _pageSize, cursor: _nextCursor);
       setState(() {
         _posts.addAll(page.items);
         _nextCursor = page.nextCursor;

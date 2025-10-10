@@ -731,7 +731,9 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _logout() async {
     await AuthService.I.logout();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
+    // Use ROOT navigator so LoginPage replaces the whole app,
+    // not inside a tab Navigator (prevents bottom nav "following").
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const AuthGate(child: AppShell())),
       (route) => false,
     );
