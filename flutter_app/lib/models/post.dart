@@ -109,6 +109,11 @@ class Post {
           return (pk ?? op)!;
         }
       }
+      // Fallback: some feeds carry a simple tag/tags field
+      final tag = j['tag'];
+      if (tag is String && tag.trim().isNotEmpty) return tag.trim();
+      final tags = j['tags'];
+      if (tags is List && tags.isNotEmpty) return tags.first.toString();
       return null;
     }
     final postedAs = _postedAsLabel();
@@ -145,7 +150,9 @@ class Post {
       comment: _toInt(j['comment'] ?? j['comment_count']),
       authorRoles: postedAs != null
           ? <String>[postedAs]
-          : _toStringList(authorRolesRaw),
+          : (_toStringList(authorRolesRaw).isNotEmpty
+              ? _toStringList(authorRolesRaw)
+              : _toStringList(j['tag'] ?? j['tags'])),
       visibilityRoles: _toStringList(visibilityRaw),
       timeStamp: _readDate(dateRaw),
       picture: picture,

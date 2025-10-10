@@ -3,7 +3,7 @@ import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
 import 'explore/explore_page.dart';
-import 'createpost/add_post_page.dart';      // ใช้กับปุ่มกลาง
+import 'createpost/make_post.dart';      // ใช้กับปุ่มกลาง (updated)
 import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';
 import 'profile/profile_page.dart';         // << เพิ่มโปรไฟล์
@@ -133,7 +133,7 @@ class _AppShellState extends State<AppShell> {
         // ให้ปุ่มกลางเป็น Add Post
         onCenterTap: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const AddPostPage()),
+            MaterialPageRoute(builder: (_) => const MakePostPage()),
           );
         },
         centerLabel: 'Add Post',

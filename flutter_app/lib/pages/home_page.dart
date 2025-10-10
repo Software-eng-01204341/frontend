@@ -77,6 +77,8 @@ class _HomePageState extends State<HomePage> {
           _commentCounts[p.id] = p.comment;
         }
       });
+      // Enrich display names asynchronously
+      _enrichUserNamesFor(_posts);
     } catch (e) {
       setState(() {
         _posts = [];
@@ -102,6 +104,8 @@ class _HomePageState extends State<HomePage> {
           _commentCounts[p.id] = p.comment;
         }
       });
+      // Enrich just the appended items
+      _enrichUserNamesFor(page.items);
     } catch (e) {
       setState(() => _fetchingMore = false);
       _showSnack('Failed to load more');
@@ -115,6 +119,53 @@ class _HomePageState extends State<HomePage> {
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) {
       _loadMore();
     }
+  }
+
+  // Replace uid/username with full name fetched from profile API
+  Future<void> _enrichUserNamesFor(List<Post> items) async {
+    final hex24 = RegExp(r'^[a-fA-F0-9]{24}$');
+    final ids = <String>{
+      for (final p in items)
+        if (p.userId.isNotEmpty && hex24.hasMatch(p.userId)) p.userId,
+    };
+    if (ids.isEmpty) return;
+    final Map<String, String> nameById = {};
+    for (final id in ids) {
+      try {
+        final prof = await _db.getUserByObjectIdFiber(id);
+        final first = (prof['firstname'] ?? prof['firstName'] ?? '').toString();
+        final last = (prof['lastname'] ?? prof['lastName'] ?? '').toString();
+        final full = [first, last].where((s) => s.isNotEmpty).join(' ').trim();
+        if (full.isNotEmpty) nameById[id] = full;
+      } catch (_) {
+        // ignore per-user failures
+      }
+    }
+    if (nameById.isEmpty) return;
+    if (!mounted) return;
+    setState(() {
+      _posts = _posts.map((p) {
+        final nm = nameById[p.userId];
+        if (nm == null) return p;
+        return Post(
+          id: p.id,
+          userId: p.userId,
+          profilePic: p.profilePic,
+          username: nm,
+          category: p.category,
+          message: p.message,
+          likeCount: p.likeCount,
+          comment: p.comment,
+          authorRoles: p.authorRoles,
+          visibilityRoles: p.visibilityRoles,
+          timeStamp: p.timeStamp,
+          picture: p.picture,
+          video: p.video,
+          images: p.images,
+          videos: p.videos,
+        );
+      }).toList();
+    });
   }
 
   // ---------- Like/Comment actions (mock/optimistic) ----------

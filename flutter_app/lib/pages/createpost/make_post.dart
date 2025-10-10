@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../services/auth_service.dart';
+import '../../services/database_service.dart';
 
 class ProfileApi {
   static String _myUsername = 'user123';
@@ -95,6 +97,13 @@ class _MakePostPageState extends State<MakePostPage> {
       ValueNotifier<List<String>>(<String>[]);
   final TextEditingController _postController = TextEditingController();
   bool _isPublic = true;
+  Map<String, String>? _postedAs; // { org_path, position_key, label }
+  List<Map<String, dynamic>> _myMemberships = const [];
+  // Visibility state
+  String _visibilityAccess = 'public';
+  final Set<String> _visibilityAudience = <String>{}; // org_path[] when private
+  // Org nodes for visibility search
+  List<Map<String, dynamic>> _orgNodesFlat = const [];
 
   // เก็บสถานะหมวดหมู่ที่เลือก (สำหรับซิงค์กับ notifier)
   final Set<String> _selectedCategories = {};
@@ -108,6 +117,63 @@ class _MakePostPageState extends State<MakePostPage> {
     });
     if (_selectedCategories.isNotEmpty) {
       _categoriesNotifier.value = _selectedCategories.toList();
+    }
+
+    _loadPostedAs();
+    _loadOrgNodes();
+  }
+
+  Future<void> _loadPostedAs() async {
+    try {
+      await AuthService.I.init();
+      final db = DatabaseService();
+      final mems = await db.getMyMembershipsFiber();
+      if (mounted) {
+        setState(() {
+          _myMemberships = mems;
+          if (mems.isNotEmpty) {
+            final m0 = mems.first;
+            _postedAs = {
+              'org_path': (m0['org_path'] ?? '').toString(),
+              'position_key': (m0['position_key'] ?? '').toString(),
+              'label': '${m0['position_key'] ?? ''} • ${(m0['org_path'] ?? '').toString()}'
+            };
+            if (_visibilityAccess == 'private' && _visibilityAudience.isEmpty) {
+              _visibilityAudience.add(_postedAs!['org_path'] ?? '/');
+            }
+          }
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load memberships: $e')),
+      );
+    }
+  }
+
+  Future<void> _loadOrgNodes() async {
+    try {
+      final db = DatabaseService();
+      final list = await db.getOrgTreeFiber(start: '/', depth: 99, lang: null);
+      final flat = <Map<String, dynamic>>[];
+      void walk(Map<String, dynamic> n) {
+        final path = (n['org_path'] ?? n['path'] ?? '').toString();
+        final label = (n['short_name'] ?? n['label'] ?? n['name'] ?? '').toString();
+        if (path.isNotEmpty) flat.add({'org_path': path, 'label': label});
+        final children = n['children'];
+        if (children is List) {
+          for (final c in children) {
+            if (c is Map<String, dynamic>) walk(c);
+          }
+        }
+      }
+      for (final it in list) {
+        if (it is Map<String, dynamic>) walk(it);
+      }
+      if (mounted) setState(() => _orgNodesFlat = flat);
+    } catch (_) {
+      // ignore
     }
   }
 
@@ -573,31 +639,70 @@ class _MakePostPageState extends State<MakePostPage> {
 
   void _post() async {
     final content = _postController.text.trim();
-    final categories = List<String>.from(_categoriesNotifier.value);
-    final roles = List<String>.from(_rolesNotifier.value);
-    final privacy = _isPublic ? 'Public' : 'Private';
+    if (content.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('กรุณาพิมพ์ข้อความก่อนโพสต์')),
+      );
+      return;
+    }
+    if (_postedAs == null || (_postedAs!['org_path']?.isEmpty ?? true) || (_postedAs!['position_key']?.isEmpty ?? true)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('กรุณาเลือก Posted as (บทบาทของคุณ)')),
+      );
+      return;
+    }
 
-    await ProfileApi.createPost(
-      isPublic: _isPublic,
-      content: content,
-      roles: roles,
-      categories: categories,
-    );
+    final privacy = _visibilityAccess == 'public' ? 'Public' : 'Private';
+    try {
+      await AuthService.I.init();
+      final db = DatabaseService();
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('โพสต์แบบ $privacy เรียบร้อย')),
-    );
+      final postedAs = {
+        'org_path': _postedAs!['org_path'],
+        'position_key': _postedAs!['position_key'],
+        if ((_postedAs!['label'] ?? '').isNotEmpty) 'label': _postedAs!['label'],
+      };
 
-    _postController.clear();
-    setState(() {
-      _isPublic = true;
-      _selectedCategories.clear();
-      _categoriesNotifier.value = <String>[];
-    });
+      final visibility = _visibilityAccess == 'public'
+          ? {'access': 'public'}
+          : {
+              'access': 'private',
+              'audience': _visibilityAudience.isEmpty
+                  ? [(_postedAs!['org_path'] ?? '')]
+                  : _visibilityAudience.toList(),
+            };
 
-    // ไม่มี AppShell แล้ว → แค่ปิดหน้านี้
-    Navigator.maybePop(context);
+      await db.createPostFiber(
+        uid: '',
+        name: '',
+        username: '',
+        message: content,
+        postedAs: postedAs,
+        visibility: visibility,
+        orgOfContent: _postedAs!['org_path'],
+        status: null,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('โพสต์แบบ $privacy เรียบร้อย')),
+      );
+
+      _postController.clear();
+      setState(() {
+        _isPublic = true;
+        _visibilityAccess = 'public';
+        _visibilityAudience.clear();
+        _selectedCategories.clear();
+        _categoriesNotifier.value = <String>[];
+      });
+      Navigator.maybePop(context);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('โพสต์ไม่สำเร็จ: $e')),
+      );
+    }
   }
 
   @override
@@ -628,21 +733,30 @@ class _MakePostPageState extends State<MakePostPage> {
                   _scopeChip(
                     label: 'Public',
                     icon: Icons.public,
-                    selected: _isPublic,
+                    selected: _visibilityAccess == 'public',
                     selectedBg: const Color(0xFF0E4E3A),
                     unselectedBg: const Color(0x1A204D3F),
                     light: false,
-                    onTap: () => setState(() => _isPublic = true),
+                    onTap: () => setState(() {
+                      _isPublic = true;
+                      _visibilityAccess = 'public';
+                    }),
                   ),
                   const SizedBox(width: 12),
                   _scopeChip(
                     label: 'Private',
                     icon: Icons.lock_outline,
-                    selected: !_isPublic,
+                    selected: _visibilityAccess == 'private',
                     selectedBg: const Color(0xFFDB2777),
                     unselectedBg: const Color(0xFFF2ECFF),
                     light: true,
-                    onTap: () => setState(() => _isPublic = false),
+                    onTap: () => setState(() {
+                      _isPublic = false;
+                      _visibilityAccess = 'private';
+                      if (_postedAs != null && _visibilityAudience.isEmpty) {
+                        _visibilityAudience.add(_postedAs!['org_path'] ?? '/');
+                      }
+                    }),
                   ),
                   const Spacer(),
                   GestureDetector(
@@ -657,6 +771,39 @@ class _MakePostPageState extends State<MakePostPage> {
                     ),
                   ),
                 ],
+              ),
+
+              const SizedBox(height: 16),
+
+
+              const SizedBox(height: 16),
+
+              // Posted-as selector (from memberships)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7F8FA),
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.badge_outlined, size: 18, color: Color(0xFF374151)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _postedAs == null
+                            ? 'เลือกบทบาท (Posted as)'
+                            : '${_postedAs!['position_key']} • ${_postedAs!['org_path']}',
+                        style: const TextStyle(fontSize: 14, color: Color(0xFF111827), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _openPostedAsPicker,
+                      child: const Text('Change'),
+                    ),
+                  ],
+                ),
               ),
 
               const SizedBox(height: 16),
@@ -727,25 +874,33 @@ class _MakePostPageState extends State<MakePostPage> {
 
               const SizedBox(height: 28),
 
-              // Role section (from API)
-              const _SectionHeader(text: 'Role :'),
+              // Visibility section
+              const _SectionHeader(text: 'Visibility'),
               const SizedBox(height: 10),
-              ValueListenableBuilder<List<String>>(
-                valueListenable: _rolesNotifier,
-                builder: (context, roles, _) {
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ...roles.map((r) => _pillChip(
-                            text: r,
-                            onRemove: () => _removeRole(r),
-                          )),
-                      _addCircle(onTap: _addRole),
-                    ],
-                  );
-                },
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7F8FA),
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Icon(_visibilityAccess == 'public' ? Icons.public : Icons.lock_outline, size: 18, color: const Color(0xFF374151)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _visibilityAccess == 'public'
+                            ? 'Public'
+                            : (_visibilityAudience.isEmpty
+                                ? 'Private to selected orgs (none selected)'
+                                : 'Private: ${_visibilityAudience.length} org(s) selected'),
+                        style: const TextStyle(fontSize: 14, color: Color(0xFF111827), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(onPressed: _openVisibilityPicker, child: const Text('Change')),
+                  ],
+                ),
               ),
 
               const SizedBox(height: 24),
@@ -753,6 +908,269 @@ class _MakePostPageState extends State<MakePostPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _openPostedAsPicker() async {
+    if (_myMemberships.isEmpty) {
+      await _loadPostedAs();
+      if (_myMemberships.isEmpty) return;
+    }
+    final selectedId = _postedAs == null ? null : '${_postedAs!['org_path']}::${_postedAs!['position_key']}';
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final media = MediaQuery.of(ctx);
+        return Center(
+          child: Container(
+            width: media.size.width * 0.94,
+            margin: const EdgeInsets.symmetric(vertical: 20),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: const [
+                BoxShadow(blurRadius: 20, color: Color(0x14000000), offset: Offset(0, 8)),
+              ],
+            ),
+            child: StatefulBuilder(builder: (ctx, setSB) {
+              String q = '';
+              List<Map<String, dynamic>> filtered = _myMemberships;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: const Color(0xFFE5E5EA), borderRadius: BorderRadius.circular(2))),
+                  const Text('เลือกบทบาท (Posted as)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    onChanged: (v) {
+                      setSB(() {
+                        q = v.trim().toLowerCase();
+                        filtered = _myMemberships.where((m) {
+                          final a = (m['org_path'] ?? '').toString().toLowerCase();
+                          final b = (m['position_key'] ?? '').toString().toLowerCase();
+                          return a.contains(q) || b.contains(q);
+                        }).toList();
+                      });
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'ค้นหา org/position...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      filled: true,
+                      fillColor: const Color(0xFFF6F6F6),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E5EA))),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: media.size.height * 0.45),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (ctx, i) {
+                        final m = filtered[i];
+                        final id = '${m['org_path']}::${m['position_key']}';
+                        final on = id == selectedId;
+                        return InkWell(
+                          onTap: () {
+                            setState(() {
+                              _postedAs = {
+                                'org_path': (m['org_path'] ?? '').toString(),
+                                'position_key': (m['position_key'] ?? '').toString(),
+                                'label': '${m['position_key'] ?? ''} • ${(m['org_path'] ?? '').toString()}',
+                              };
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE5E5EA)),
+                              color: on ? const Color(0xFFF0F9FF) : Colors.white,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 20, color: on ? const Color(0xFF2563EB) : const Color(0xFF9CA3AF)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((m['position_key'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      Text((m['org_path'] ?? '').toString(), style: const TextStyle(color: Color(0xFF6B7280))),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                  ),
+                ],
+              );
+            }),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openVisibilityPicker() async {
+    String access = _visibilityAccess;
+    final Set<String> sel = {..._visibilityAudience};
+    String query = '';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final media = MediaQuery.of(ctx);
+        return Padding(
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+          child: Center(
+            child: Container(
+              width: media.size.width * 0.94,
+              margin: const EdgeInsets.symmetric(vertical: 20),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: const [
+                  BoxShadow(blurRadius: 20, color: Color(0x14000000), offset: Offset(0, 8)),
+                ],
+              ),
+              child: StatefulBuilder(builder: (ctx, setSB) {
+                List<Map<String, dynamic>> filtered = _orgNodesFlat.where((n) {
+                  if (query.isEmpty) return true;
+                  final p = (n['org_path'] ?? '').toString().toLowerCase();
+                  final l = (n['label'] ?? '').toString().toLowerCase();
+                  return p.contains(query) || l.contains(query);
+                }).toList();
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(color: const Color(0xFFE5E5EA), borderRadius: BorderRadius.circular(2)),
+                      ),
+                    ),
+                    const Text('Visibility', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Public'),
+                          selected: access == 'public',
+                          onSelected: (_) => setSB(() => access = 'public'),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('Private'),
+                          selected: access == 'private',
+                          onSelected: (_) => setSB(() => access = 'private'),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _visibilityAccess = access;
+                              _isPublic = access == 'public';
+                              _visibilityAudience
+                                ..clear()
+                                ..addAll(sel);
+                            });
+                            Navigator.pop(ctx);
+                          },
+                          child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (access == 'private') ...[
+                      TextField(
+                        onChanged: (v) => setSB(() => query = v.trim().toLowerCase()),
+                        decoration: InputDecoration(
+                          hintText: 'ค้นหา org...',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          filled: true,
+                          fillColor: const Color(0xFFF6F6F6),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: Color(0xFFE5E5EA)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: media.size.height * 0.45),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          itemBuilder: (ctx, i) {
+                            final n = filtered[i];
+                            final path = (n['org_path'] ?? '').toString();
+                            final label = (n['label'] ?? '').toString();
+                            final on = sel.contains(path);
+                            return InkWell(
+                              onTap: () => setSB(() {
+                                if (on) sel.remove(path); else sel.add(path);
+                              }),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: const Color(0xFFE5E5EA)),
+                                  color: on ? const Color(0xFFF0F9FF) : Colors.white,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                                      size: 20,
+                                      color: on ? const Color(0xFF2563EB) : const Color(0xFF9CA3AF),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        label.isNotEmpty ? '$label  •  $path' : path,
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              }),
+            ),
+          ),
+        );
+      },
     );
   }
 

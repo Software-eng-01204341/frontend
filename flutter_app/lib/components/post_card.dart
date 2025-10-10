@@ -428,19 +428,22 @@ class PostCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        'uid: ${post.userId.isNotEmpty ? post.userId : '—'}',
-                        style: const TextStyle(fontSize: 10, color: Colors.black54),
-                      ),
+                      if (post.authorRoles.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Post as: ${post.authorRoles.first}',
+                          style: const TextStyle(fontSize: 11, color: Colors.black54),
+                        ),
+                      ],
                       const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          if (post.category.isNotEmpty) _Chip(text: post.category),
-                          if (post.authorRoles.isNotEmpty) _Chip(text: 'Post as: ${post.authorRoles.first}'),
-                        ],
-                      ),
+                      if (post.category.isNotEmpty)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _Chip(text: post.category),
+                          ],
+                        ),
                     ],
                   ),
                 ),
