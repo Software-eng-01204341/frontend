@@ -108,6 +108,7 @@ export type PostDoc = {
   likes: number;
   likedBy: string[];
   media?: string[];
+  commentCount?: number;
 
   posted_as?: {                 // posting “as”
     org_path?: string;
