@@ -8,6 +8,7 @@ class Post {
   final String message;              // "message"
   final int likeCount;               // parse from int or string
   final int comment;                 // default 0 if missing
+  final bool isLiked;                // whether current user liked
   final List<String> authorRoles;    // from "author_roles" or "Roles"
   final List<String> visibilityRoles;// from "visibility_roles" (string/array)
   final DateTime timeStamp;          // from "time_stamp" or "Date"
@@ -27,6 +28,7 @@ class Post {
     required this.message,
     required this.likeCount,
     required this.comment,
+    this.isLiked = false,
     required this.authorRoles,
     required this.visibilityRoles,
     required this.timeStamp,
@@ -118,9 +120,9 @@ class Post {
     }
     final postedAs = _postedAsLabel();
 
-    // ✅ NEW: read media from multiple possible keys
-    final picture = _readMediaFirst(j, ['picture', 'image', 'photo', 'images', 'media']);
-    final video   = _readMediaFirst(j, ['video', 'video_url', 'media_video']);
+    // ✅ Read explicit single media fields only (avoid mixing with generic 'media')
+    final pictureSingle = _readMediaFirst(j, ['picture', 'image', 'photo']);
+    final videoSingle   = _readMediaFirst(j, ['video', 'video_url', 'media_video']);
 
     // Gather all images/videos into arrays (prefer 'media' if present)
     final imgs = <String>[];
@@ -136,8 +138,8 @@ class Post {
       }
     }
     // Fallback to single fields if lists are empty
-    if (imgs.isEmpty && picture != null) imgs.add(picture);
-    if (vids.isEmpty && video != null) vids.add(video);
+    if (imgs.isEmpty && pictureSingle != null) imgs.add(pictureSingle);
+    if (vids.isEmpty && videoSingle != null) vids.add(videoSingle);
 
     return Post(
       id: _readId(j['_id']),
@@ -148,6 +150,7 @@ class Post {
       message: (j['message'] ?? j['post_text'] ?? j['postText'] ?? '').toString(),
       likeCount: _toInt(j['like_count'] ?? j['likes']),
       comment: _toInt(j['comment'] ?? j['comment_count']),
+      isLiked: ((j['is_liked'] ?? j['liked'])?.toString() == 'true'),
       authorRoles: postedAs != null
           ? <String>[postedAs]
           : (_toStringList(authorRolesRaw).isNotEmpty
@@ -155,8 +158,8 @@ class Post {
               : _toStringList(j['tag'] ?? j['tags'])),
       visibilityRoles: _toStringList(visibilityRaw),
       timeStamp: _readDate(dateRaw),
-      picture: picture,
-      video: video,
+      picture: imgs.isNotEmpty ? imgs.first : null,
+      video: vids.isNotEmpty ? vids.first : null,
       images: imgs,
       videos: vids,
     );

@@ -4,7 +4,6 @@ import 'package:flutter_app/components/app_colors.dart';
 import 'package:flutter_app/components/post_card.dart';
 import 'package:flutter_app/models/post.dart' as models;
 import 'package:flutter_app/services/database_service.dart';
-import 'package:flutter_app/services/auth_service.dart';
 import 'profile/profile_page.dart';
 
 class PostPage extends StatefulWidget {
@@ -23,6 +22,7 @@ class _PostPageState extends State<PostPage> {
   final List<_CommentItem> _comments = [];
   bool _loading = true;
   bool _sending = false;
+  String? _nextCursor; // for paging if needed later
 
   // ---- input state ----
   final _controller = TextEditingController();
@@ -30,13 +30,16 @@ class _PostPageState extends State<PostPage> {
   final _listController = ScrollController();
 
   // ---- like/comment counters (local view) ----
-  bool _liked = false; // ปรับตามข้อมูลจริงได้
+  bool _liked = false; // initial from post.isLiked
   late int _likeCount = widget.post.likeCount;
   late int _commentCount = widget.post.comment;
+  bool _likingPost = false; // in-flight guard for post like
+  final Set<String> _likingCommentIds = {}; // in-flight guard for comment likes
 
   @override
   void initState() {
     super.initState();
+    _liked = widget.post.isLiked;
     _loadComments();
   }
 
@@ -51,40 +54,63 @@ class _PostPageState extends State<PostPage> {
   Future<void> _loadComments() async {
     setState(() => _loading = true);
     try {
-      // TODO: ถ้าคุณมี endpoint จริง ให้ใช้ _db.getComments(widget.post.id)
-      // ตัวอย่าง mock ชั่วคราว:
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      final mock = <_CommentItem>[
-        _CommentItem(
-          id: 'c1',
-          user: 'mintymilk',
-          avatar: 'assets/mock/avatar5.png',
-          text: 'น่าสนใจมากเลยครับ',
-          createdAt: DateTime.now().subtract(const Duration(minutes: 30)),
-          likeCount: 2,
-          liked: false,
-        ),
-        _CommentItem(
-          id: 'c2',
-          user: 'fernfern05',
-          avatar: 'assets/mock/avatar1.png',
-          text: 'ไปด้วยได้มั้ยคะ 😆',
-          createdAt: DateTime.now().subtract(const Duration(minutes: 12)),
-          likeCount: 1,
-          liked: true,
-        ),
-      ];
+      final page = await _db.getComments(postId: widget.post.id, limit: 20, cursor: null);
+      final items = page.items
+          .map((c) => _CommentItem(
+                id: c.id,
+                user: c.userId, // will enrich to name below
+                avatar: null,
+                text: c.text,
+                createdAt: c.createdAt,
+                likeCount: c.likeCount,
+                liked: false,
+              ))
+          .toList();
+
       setState(() {
         _comments
           ..clear()
-          ..addAll(mock);
-        _commentCount = _comments.length; // หรือคงไว้ตาม server ก็ได้
+          ..addAll(items);
+        _nextCursor = page.nextCursor;
         _loading = false;
       });
+
+      await _enrichCommentUsers();
     } catch (e) {
       setState(() => _loading = false);
       _showSnack('โหลดคอมเมนต์ไม่สำเร็จ');
     }
+  }
+
+  // Enrich comment.user from userId -> profile name
+  Future<void> _enrichCommentUsers() async {
+    final hex24 = RegExp(r'^[a-fA-F0-9]{24}$');
+    final ids = <String>{
+      for (final c in _comments)
+        if (c.user.isNotEmpty && hex24.hasMatch(c.user)) c.user,
+    };
+    if (ids.isEmpty) return;
+    final Map<String, String> nameById = {};
+    for (final id in ids) {
+      try {
+        final prof = await _db.getUserByObjectIdFiber(id);
+        final first = (prof['firstname'] ?? prof['firstName'] ?? '').toString();
+        final last = (prof['lastname'] ?? prof['lastName'] ?? '').toString();
+        final full = [first, last].where((s) => s.isNotEmpty).join(' ').trim();
+        if (full.isNotEmpty) nameById[id] = full;
+      } catch (_) {
+        // ignore per-user failures
+      }
+    }
+    if (nameById.isEmpty || !mounted) return;
+    setState(() {
+      for (final c in _comments) {
+        final nm = nameById[c.user];
+        if (nm != null) {
+          c.user = nm;
+        }
+      }
+    });
   }
 
   void _focusCommentField() {
@@ -96,40 +122,24 @@ class _PostPageState extends State<PostPage> {
     if (text.isEmpty || _sending) return;
 
     setState(() => _sending = true);
-
-    // optimistic add
-    final temp = _CommentItem(
-      id: null,
-      user: 'you', // TODO: ใส่ชื่อผู้ใช้จริงจากโปรไฟล์/ auth
-      avatar: null, // 'assets/mock/your_avatar.png'
-      text: text,
-      createdAt: DateTime.now(),
-      localId: UniqueKey().toString(),
-      likeCount: 0,
-      liked: false,
-    );
-
-    setState(() {
-      _comments.add(temp);
-      _commentCount = _comments.length;
-      _controller.clear();
-    });
-
-    _scrollToBottom();
-
     try {
-      // TODO: call real API สร้างคอมเมนต์ แล้วรับ id จริงกลับมา
-      // final newId = await _db.addComment(widget.post.id, text);
-      await Future<void>.delayed(const Duration(milliseconds: 250)); // mock
+      final created = await _db.addComment(postId: widget.post.id, text: text);
       setState(() {
-        // ถ้าได้ id จริงจาก server ให้อัปเดตคอมเมนต์ temp.id = newId
+        _comments.add(_CommentItem(
+          id: created.id,
+          user: created.userId,
+          avatar: null,
+          text: created.text,
+          createdAt: created.createdAt,
+          likeCount: created.likeCount,
+          liked: false,
+        ));
+        _commentCount = _commentCount + 1;
+        _controller.clear();
       });
+      _scrollToBottom();
+      await _enrichCommentUsers();
     } catch (e) {
-      // rollback เมื่อ error
-      setState(() {
-        _comments.removeWhere((c) => c.localId == temp.localId);
-        _commentCount = _comments.length;
-      });
       _showSnack('ส่งคอมเมนต์ไม่สำเร็จ');
     } finally {
       setState(() => _sending = false);
@@ -137,23 +147,38 @@ class _PostPageState extends State<PostPage> {
   }
 
   void _toggleLike() {
-    // optimistic like ของ "โพสต์"
+    if (_likingPost) return;
+    _likingPost = true;
+    final prevLiked = _liked;
+    final prevCount = _likeCount;
     setState(() {
-      if (_liked) {
-        _liked = false;
-        _likeCount = (_likeCount - 1).clamp(0, 1 << 31);
-      } else {
-        _liked = true;
-        _likeCount += 1;
-      }
+      _liked = !prevLiked;
+      _likeCount = prevLiked ? (prevCount - 1).clamp(0, 1 << 30) : prevCount + 1;
     });
-
-    // TODO: ยิง API จริง (_db.like/unlikePost(widget.post.id)) + rollback เมื่อ error
+    _db.toggleLike(targetId: widget.post.id, targetType: 'post').then((r) {
+      if (!mounted) return;
+      setState(() {
+        _liked = r.liked;
+        _likeCount = r.likeCount;
+      });
+    }).catchError((_) {
+      if (!mounted) return;
+      setState(() {
+        _liked = prevLiked;
+        _likeCount = prevCount;
+      });
+      _showSnack('อัปเดตไลค์ไม่สำเร็จ');
+    }).whenComplete(() {
+      _likingPost = false;
+    });
   }
 
   // ---- NEW: toggle like ของ "คอมเมนต์" ----
   Future<void> _toggleCommentLike(int index) async {
     final item = _comments[index];
+    final key = item.id ?? item.localId ?? '#$index';
+    if (_likingCommentIds.contains(key)) return;
+    _likingCommentIds.add(key);
     final prevLiked = item.liked;
     final prevCount = item.likeCount;
 
@@ -165,14 +190,12 @@ class _PostPageState extends State<PostPage> {
     });
 
     try {
-      // TODO: ต่อ API จริงเมื่อมี id
       if (item.id != null) {
-        // await _db.setCommentLike(
-        //   postId: widget.post.id,
-        //   commentId: item.id!,
-        //   like: item.liked,
-        // );
-        await Future<void>.delayed(const Duration(milliseconds: 200)); // mock
+        final r = await _db.toggleLike(targetId: item.id!, targetType: 'comment');
+        setState(() {
+          item.liked = r.liked;
+          item.likeCount = r.likeCount;
+        });
       }
     } catch (e) {
       // rollback เมื่อ error
@@ -181,6 +204,8 @@ class _PostPageState extends State<PostPage> {
         item.likeCount = prevCount;
       });
       _showSnack('กดไลค์คอมเมนต์ไม่สำเร็จ');
+    } finally {
+      _likingCommentIds.remove(key);
     }
   }
 
@@ -493,7 +518,7 @@ class _CommentTile extends StatelessWidget {
 // ---------- lightweight comment model (local) ----------
 class _CommentItem {
   final String? id;     // id จริงของคอมเมนต์ (อาจยังไม่มีตอน optimistic)
-  final String user;
+  String user;          // may be enriched from userId -> name
   final String? avatar;
   final String text;
   final DateTime createdAt;

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'auth_service.dart';
 import '../shared/paging.dart';
 import '../models/post.dart';
+import '../models/comment.dart';
 import '../models/event.dart';
 import '../models/user.dart';
 import '../models/trend.dart';
@@ -81,6 +82,85 @@ class DatabaseService {
     final items = list.map((e) => Post.fromJson(e as Map<String, dynamic>)).toList();
     final next = (map['next_cursor'] ?? map['NextCursor'] ?? map['nextCursor'])?.toString();
     return PagedResult(items: items, nextCursor: next);
+  }
+
+  // ---------- Likes ----------
+  // POST /likes { targetId, targetType: 'post' | 'comment' }
+  Future<({bool liked, int likeCount})> toggleLike({
+    required String targetId,
+    required String targetType,
+  }) async {
+    final uri = _buildUri('/likes', {});
+    final res = await _client
+        .post(
+          uri,
+          headers: _headers(const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          }),
+          body: jsonEncode({
+            'targetId': targetId,
+            'targetType': targetType,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final m = jsonDecode(res.body) as Map<String, dynamic>;
+    final liked = (m['liked']?.toString() == 'true');
+    final likeCount = (m['likeCount'] is int)
+        ? m['likeCount'] as int
+        : int.tryParse('${m['likeCount']}') ?? 0;
+    return (liked: liked, likeCount: likeCount);
+  }
+
+  // ---------- Comments ----------
+  // GET /posts/:postId/comments?limit=&cursor=
+  Future<PagedResult<Comment>> getComments({
+    required String postId,
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final uri = _buildUri('/posts/$postId/comments', {
+      'limit': '$limit',
+      'cursor': cursor,
+    });
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final map = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = (map['comments'] ?? map['items'] ?? map['data']) as List<dynamic>;
+    final items = list
+        .whereType<Map<String, dynamic>>()
+        .map((j) => Comment.fromJson(j))
+        .toList();
+    final next = (map['next_cursor'] ?? map['NextCursor'] ?? map['nextCursor'])?.toString();
+    return PagedResult(items: items, nextCursor: next);
+  }
+
+  // POST /posts/:postId/comments { text }
+  Future<Comment> addComment({
+    required String postId,
+    required String text,
+  }) async {
+    final uri = _buildUri('/posts/$postId/comments', {});
+    final res = await _client
+        .post(
+          uri,
+          headers: _headers(const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          }),
+          body: jsonEncode({'text': text}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 201) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final m = jsonDecode(res.body) as Map<String, dynamic>;
+    return Comment.fromJson(m);
   }
 
   Future<PagedResult<Post>> searchHashtags({

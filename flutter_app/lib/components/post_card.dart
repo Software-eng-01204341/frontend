@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
 import 'package:flutter_app/models/post.dart' as models;
 import 'package:video_player/video_player.dart';
+import 'package:flutter_app/services/auth_service.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'dart:typed_data';
@@ -28,6 +29,12 @@ class _MediaGallery extends StatefulWidget {
 class _MediaGalleryState extends State<_MediaGallery> {
   final _controller = PageController();
   int _index = 0;
+  String _abs(String u) {
+    final s = u.trim();
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    if (s.startsWith('/')) return '${AuthService.I.apiBase}$s';
+    return s;
+  }
 
   void _showImageOverlay(String url) {
     showDialog(
@@ -42,7 +49,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
                 clipBehavior: Clip.none,
                 child: SizedBox(
                   width: double.infinity,
-                  child: _SmartImage(url: url, fit: BoxFit.contain, darkBg: true),
+                  child: _SmartImage(url: _abs(url), fit: BoxFit.contain, darkBg: true),
                 ),
               ),
             ),
@@ -65,7 +72,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
       context: context,
       barrierDismissible: true,
       barrierColor: Colors.black87,
-      builder: (_) => _VideoOverlay(url: url),
+      builder: (_) => _VideoOverlay(url: _abs(url)),
     );
   }
 
@@ -78,7 +85,14 @@ class _MediaGalleryState extends State<_MediaGallery> {
   @override
   Widget build(BuildContext context) {
     if (widget.items.length == 1) {
-      return _buildItem(widget.items.first);
+      // Keep single-media height consistent with multi-media (16:9)
+      return AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: _buildItem(widget.items.first),
+        ),
+      );
     }
     return Column(
       children: [
@@ -128,34 +142,106 @@ class _MediaGalleryState extends State<_MediaGallery> {
         onTap: () => _showImageOverlay(it.src),
         child: Container(
           color: Colors.black12,
-          child: _SmartImage(url: it.src, fit: BoxFit.cover),
+          child: _SmartImage(url: _abs(it.src), fit: BoxFit.cover),
         ),
       );
     } else {
-      // วิดีโอ: แสดง overlay player เมื่อกด
-      return InkWell(
+      // วิดีโอ: แสดง thumbnail (first frame) + play overlay; เปิด player เมื่อกด
+      return _VideoThumb(
+        url: _abs(it.src),
         onTap: () => _showVideoOverlay(it.src),
-        child: Container(
-          color: Colors.black12,
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.play_circle_fill, size: 44, color: Colors.black87),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    it.src,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.black87),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       );
     }
+  }
+}
+
+class _VideoThumb extends StatefulWidget {
+  final String url;
+  final VoidCallback onTap;
+  const _VideoThumb({required this.url, required this.onTap});
+
+  @override
+  State<_VideoThumb> createState() => _VideoThumbState();
+}
+
+class _VideoThumbState extends State<_VideoThumb> {
+  late final VideoPlayerController _c;
+  bool _init = false;
+  bool _err = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final headers = AuthService.I.headers(extra: const {
+      'User-Agent': 'Mozilla/5.0',
+      'Accept': 'video/*,application/octet-stream,*/*',
+    });
+    _c = VideoPlayerController.networkUrl(Uri.parse(widget.url), httpHeaders: headers);
+    _c.initialize().then((_) {
+      if (!mounted) return;
+      setState(() => _init = true);
+      // Do not autoplay; keep paused to show first frame
+    }).catchError((_) {
+      if (!mounted) return;
+      setState(() => _err = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = _init
+        ? FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: _c.value.size.width,
+              height: _c.value.size.height,
+              child: VideoPlayer(_c),
+            ),
+          )
+        : _err
+            ? Container(
+                color: Colors.black12,
+                alignment: Alignment.center,
+                child: const Icon(Icons.broken_image, color: Colors.black45),
+              )
+            : const Center(child: CircularProgressIndicator());
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          content,
+          // Gradient + play icon overlay
+          Positioned.fill(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.onTap,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [Color(0x33000000), Color(0x00000000)],
+                    ),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.play_circle_fill, size: 56, color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -170,17 +256,32 @@ class _VideoOverlay extends StatefulWidget {
 class _VideoOverlayState extends State<_VideoOverlay> {
   late final VideoPlayerController _controller;
   bool _init = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
+    // Build headers with Authorization if token exists; some sources require it
+    final headers = AuthService.I.headers(extra: const {
+      'User-Agent': 'Mozilla/5.0',
+      'Accept': 'video/*,application/octet-stream,*/*',
+    });
+    final abs = widget.url.trim().startsWith('http')
+        ? widget.url.trim()
+        : (widget.url.trim().startsWith('/')
+            ? '${AuthService.I.apiBase}${widget.url.trim()}'
+            : widget.url.trim());
     _controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.url),
-      httpHeaders: const {'User-Agent': 'Mozilla/5.0'},
+      Uri.parse(abs),
+      httpHeaders: headers,
     );
     _controller.initialize().then((_) {
-      if (mounted) setState(() => _init = true);
+      if (!mounted) return;
+      setState(() => _init = true);
       _controller.play();
+    }).catchError((e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
     });
   }
 
@@ -201,7 +302,18 @@ class _VideoOverlayState extends State<_VideoOverlay> {
                 : 16 / 9,
             child: _init
                 ? VideoPlayer(_controller)
-                : const Center(child: CircularProgressIndicator(color: Colors.white)),
+                : (_error != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'Cannot play video\n${_error}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                      )
+                    : const Center(child: CircularProgressIndicator(color: Colors.white))),
           ),
         ),
         Positioned(

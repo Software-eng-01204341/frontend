@@ -8,7 +8,6 @@ import '../models/post.dart';
 import 'profile/profile_page.dart';
 import 'post_detail.dart';
 import '../services/database_service.dart';
-import '../services/auth_service.dart';
 
 import '../components/filter_pill.dart';
 import '../components/filter_sheet.dart';
@@ -43,6 +42,8 @@ class _HomePageState extends State<HomePage> {
   final Set<String> _likedIds = {};
   final Map<String, int> _likeCounts = {};
   final Map<String, int> _commentCounts = {};
+  // Prevent overlapping like requests per post
+  final Set<String> _liking = {};
   int _likeCountOf(Post p) => _likeCounts[p.id] ?? p.likeCount;
   int _commentCountOf(Post p) => _commentCounts[p.id] ?? p.comment;
 
@@ -75,6 +76,7 @@ class _HomePageState extends State<HomePage> {
         for (final p in _posts) {
           _likeCounts[p.id] = p.likeCount;
           _commentCounts[p.id] = p.comment;
+          if (p.isLiked) _likedIds.add(p.id);
         }
       });
       // Enrich display names asynchronously
@@ -102,6 +104,7 @@ class _HomePageState extends State<HomePage> {
         for (final p in page.items) {
           _likeCounts[p.id] = p.likeCount;
           _commentCounts[p.id] = p.comment;
+          if (p.isLiked) _likedIds.add(p.id);
         }
       });
       // Enrich just the appended items
@@ -156,6 +159,7 @@ class _HomePageState extends State<HomePage> {
           message: p.message,
           likeCount: p.likeCount,
           comment: p.comment,
+          isLiked: p.isLiked,
           authorRoles: p.authorRoles,
           visibilityRoles: p.visibilityRoles,
           timeStamp: p.timeStamp,
@@ -168,22 +172,48 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  // ---------- Like/Comment actions (mock/optimistic) ----------
+  // ---------- Like/Comment actions (use API with optimistic UI) ----------
   void _toggleLike(Post p) async {
-    final wasLiked = _likedIds.contains(p.id);
-    final current = _likeCounts[p.id] ?? p.likeCount;
+    if (_liking.contains(p.id)) return; // in-flight guard
+    _liking.add(p.id);
+    final prevLiked = _likedIds.contains(p.id);
+    final prevCount = _likeCounts[p.id] ?? p.likeCount;
 
+    // optimistic toggle
     setState(() {
-      if (wasLiked) {
+      if (prevLiked) {
         _likedIds.remove(p.id);
-        _likeCounts[p.id] = math.max(0, current - 1);
+        _likeCounts[p.id] = math.max(0, prevCount - 1);
       } else {
         _likedIds.add(p.id);
-        _likeCounts[p.id] = current + 1;
+        _likeCounts[p.id] = prevCount + 1;
       }
     });
 
-    // TODO: API later (like/unlike) with rollback
+    try {
+      final r = await _db.toggleLike(targetId: p.id, targetType: 'post');
+      setState(() {
+        if (r.liked) {
+          _likedIds.add(p.id);
+        } else {
+          _likedIds.remove(p.id);
+        }
+        _likeCounts[p.id] = r.likeCount;
+      });
+    } catch (_) {
+      // rollback on failure
+      setState(() {
+        if (prevLiked) {
+          _likedIds.add(p.id);
+        } else {
+          _likedIds.remove(p.id);
+        }
+        _likeCounts[p.id] = prevCount;
+      });
+      _showSnack('Failed to update like');
+    } finally {
+      _liking.remove(p.id);
+    }
   }
 
   void _openComments(Post p) {
