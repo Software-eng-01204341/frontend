@@ -9,6 +9,7 @@ import '../../components/filter_sheet.dart';
 import 'event_details_page.dart';
 import 'create_event_page.dart';
 import 'request_page.dart';
+import '../../services/database_service.dart';
 
 /// แทนที่ด้วยแหล่งจริงของ roles ในแอปคุณ เช่น จาก Provider/Bloc/AuthService
 class CurrentUser {
@@ -26,7 +27,7 @@ class EventsPage extends StatefulWidget {
 }
 
 class _EventsPageState extends State<EventsPage> {
-  late final Future<List<_EventVM>> _future;
+  late Future<List<_EventVM>> _future;
   final _searchCtrl = TextEditingController();
   int _activeFiltersCount = 0;
   FilterSheetResult _filters = const FilterSheetResult();
@@ -35,8 +36,39 @@ class _EventsPageState extends State<EventsPage> {
   @override
   void initState() {
     super.initState();
-    _future = _MockEventApi().fetchEvents();
+    _future = _fetchEventsFiber();
     _loadPendingRequests();
+  }
+
+  Future<List<_EventVM>> _fetchEventsFiber() async {
+    final db = DatabaseService();
+    // Fetch visible events
+    final list = await db.getEventsFiberList();
+    if (list.isEmpty) return const <_EventVM>[];
+
+    // For each event, fetch detail to fill joined and confirm capacity
+    final futures = list.map((e) async {
+      int joined = 0;
+      int capacity = e.capacity ?? 0;
+      try {
+        final d = await db.getEventDetailFiber(e.id);
+        final jp = d['current_participation'];
+        final cp = d['max_participation'];
+        if (jp is int) joined = jp; else if (jp != null) joined = int.tryParse('$jp') ?? 0;
+        if (cp is int) capacity = cp; else if (cp != null) capacity = int.tryParse('$cp') ?? capacity;
+      } catch (_) {}
+      return _EventVM(e, joined: joined, capacity: capacity, dayDetails: const []);
+    }).toList();
+
+    final vms = await Future.wait(futures);
+    return vms;
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _future = _fetchEventsFiber();
+    });
+    await _future;
   }
 
   Future<void> _loadPendingRequests() async {
@@ -58,7 +90,7 @@ class _EventsPageState extends State<EventsPage> {
       builder: (_) => const FilterBottomSheet(
         loadFilters: mockLoadFilters,
         initial: FilterSheetResult(facultyIds: {}, clubIds: {}, categoryIds: {}),
-      ),
+      )
     );
     if (!mounted || result == null) return;
     setState(() {
@@ -126,7 +158,9 @@ class _EventsPageState extends State<EventsPage> {
 
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: CustomScrollView(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
           slivers: [
             // ===== Green header =====
             SliverToBoxAdapter(
@@ -331,7 +365,7 @@ class _EventsPageState extends State<EventsPage> {
                         }
 
                         items.sort((a, b) => a.event.startTime.compareTo(b.event.startTime));
-                        return _EventsList(items: items);
+                        return _EventsList(items: items, onRefresh: _refresh);
                       },
                     ),
                     const SizedBox(height: 24),
@@ -345,9 +379,10 @@ class _EventsPageState extends State<EventsPage> {
               child: const ColoredBox(color: Color(0xFFEDEDED)),
             ),
           ],
+          ),
         ),
       ),
-
+      
       // ===== FAB — มีปุ่มเดียว และปุ่มย่อยจะเด้งเมื่อกด + เท่านั้น =====
       floatingActionButton: _FabMenu(
         onCreate: _goCreateEvent,
@@ -363,7 +398,8 @@ class _EventsPageState extends State<EventsPage> {
 
 class _EventsList extends StatelessWidget {
   final List<_EventVM> items;
-  const _EventsList({required this.items});
+  final Future<void> Function()? onRefresh;
+  const _EventsList({required this.items, this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
@@ -388,7 +424,7 @@ class _EventsList extends StatelessWidget {
         final e = entries[i];
         return e.isHeader
           ? _MonthHeader(month: e.month!, year: e.year!)
-          : _EventCard(vm: e.vm!);
+          : _EventCard(vm: e.vm!, onRefresh: onRefresh);
       },
     );
   }
@@ -453,7 +489,8 @@ class _EventVM {
 /// ===== Event Card =====
 class _EventCard extends StatelessWidget {
   final _EventVM vm;
-  const _EventCard({required this.vm});
+  final Future<void> Function()? onRefresh;
+  const _EventCard({required this.vm, this.onRefresh});
 
   static const double _imageW = 128;
   static const double _imageH = 104;
@@ -467,15 +504,22 @@ class _EventCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
-        onTap: () {
-          Navigator.of(context, rootNavigator: true).push(
+        onTap: () async {
+          final res = await Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute(
               builder: (_) => EventDetailPage.fromListItem(
                 event: vm.event,
+                // Derive join behavior from backend flag
+                overrideMode: (vm.event.haveForm == true)
+                    ? EventRegMode.requestToJoin
+                    : EventRegMode.registerNow,
                 dayDetails: vm.dayDetails,
               ),
             ),
           );
+          if (res == true) {
+            await onRefresh?.call();
+          }
         },
         child: Card(
           elevation: 0,

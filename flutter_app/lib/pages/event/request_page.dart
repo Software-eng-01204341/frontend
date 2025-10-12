@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../services/database_service.dart';
 
 /// ===== THEME =====
 const _bg = Color(0xFFF7F7F7);
@@ -183,7 +184,8 @@ class _MockRequestApi {
 
 /// ===== PAGE =====
 class RequestPage extends StatefulWidget {
-  const RequestPage({super.key});
+  final String? eventId; // If provided, loads real requests for this event
+  const RequestPage({super.key, this.eventId});
 
   @override
   State<RequestPage> createState() => _RequestPageState();
@@ -201,7 +203,35 @@ class _RequestPageState extends State<RequestPage> {
   @override
   void initState() {
     super.initState();
-    _future = _api.fetchPending();
+    _future = widget.eventId == null ? _api.fetchPending() : _fetchRemote();
+  }
+
+  Future<List<RequestItem>> _fetchRemote() async {
+    final id = widget.eventId!;
+    final db = DatabaseService();
+    final matrix = await db.getFormMatrixFiber(id);
+    // matrix: { message?, data?: {form_id, questions, responses} } or flat
+    final data = (matrix['data'] ?? matrix) as Map<String, dynamic>;
+    final responses = (data['responses'] as List?) ?? const [];
+    final list = <RequestItem>[];
+    for (final r in responses) {
+      if (r is! Map) continue;
+      final status = (r['status'] ?? '').toString();
+      final userId = (r['user_id'] ?? '').toString();
+      final full = '${r['first_name'] ?? ''} ${r['last_name'] ?? ''}'.trim();
+      final remark = (r['answers'] is List && (r['answers'] as List).isNotEmpty)
+          ? ((r['answers'] as List).first?.toString() ?? '')
+          : null;
+      list.add(RequestItem(
+        id: userId,
+        fullName: full.isEmpty ? userId : full,
+        nickname: '',
+        years: 0,
+        remark: remark,
+        status: RequestItem._statusFrom(status == 'stall' ? 'pending' : status == 'accept' ? 'accepted' : status == 'reject' ? 'rejected' : 'pending'),
+      ));
+    }
+    return list;
   }
 
   void _applyFetched(List<RequestItem> list) {
@@ -249,11 +279,15 @@ class _RequestPageState extends State<RequestPage> {
     if (ids.isEmpty) return;
     setState(() => _loadingAction = true);
     try {
-      await _api.rejectMany(ids);
-      for (final id in ids) {
-        final it = _items[id];
-        if (it != null) it.status = RequestStatus.rejected;
+      if (widget.eventId == null) {
+        await _api.rejectMany(ids);
+      } else {
+        final db = DatabaseService();
+        for (final id in ids) {
+          await db.updateParticipantStatusFiber(userId: id, eventId: widget.eventId!, status: 'reject');
+        }
       }
+      for (final id in ids) { final it = _items[id]; if (it != null) it.status = RequestStatus.rejected; }
       _selected.clear();
       _selectAll = false;
       if (!mounted) return;
@@ -271,11 +305,15 @@ class _RequestPageState extends State<RequestPage> {
     if (ids.isEmpty) return;
     setState(() => _loadingAction = true);
     try {
-      await _api.acceptMany(ids);
-      for (final id in ids) {
-        final it = _items[id];
-        if (it != null) it.status = RequestStatus.accepted;
+      if (widget.eventId == null) {
+        await _api.acceptMany(ids);
+      } else {
+        final db = DatabaseService();
+        for (final id in ids) {
+          await db.updateParticipantStatusFiber(userId: id, eventId: widget.eventId!, status: 'accept');
+        }
       }
+      for (final id in ids) { final it = _items[id]; if (it != null) it.status = RequestStatus.accepted; }
       _selected.clear();
       _selectAll = false;
       if (!mounted) return;

@@ -13,6 +13,8 @@ class AppEvent {
   final String? organizer;  // display name / organization
   final bool? isFree;       // if your backend provides it
   final int? likeCount;     // if you want to sort/popular
+  final int? capacity;      // backend: event.max_participation
+  final bool? haveForm;     // backend: event.have_form
 
   const AppEvent({
     required this.id,
@@ -27,6 +29,8 @@ class AppEvent {
     this.organizer,
     this.isFree,
     this.likeCount,
+    this.capacity,
+    this.haveForm,
   });
 
   factory AppEvent.fromJson(Map<String, dynamic> json) {
@@ -51,6 +55,8 @@ class AppEvent {
       organizer: json['organizer']?.toString(),
       isFree: json['isFree'] is bool ? json['isFree'] as bool : null,
       likeCount: json['likeCount'] is int ? json['likeCount'] as int : null,
+      capacity: json['capacity'] is int ? json['capacity'] as int : int.tryParse('${json['capacity']}'),
+      haveForm: json['have_form'] is bool ? json['have_form'] as bool : null,
     );
   }
 
@@ -67,5 +73,7 @@ class AppEvent {
     'organizer': organizer,
     'isFree': isFree,
     'likeCount': likeCount,
+    'capacity': capacity,
+    'have_form': haveForm,
   };
 }

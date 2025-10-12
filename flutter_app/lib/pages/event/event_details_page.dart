@@ -1,6 +1,7 @@
 // lib/pages/event/event_detail_page.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
+import '../../services/database_service.dart';
 import '../../models/event.dart';
 import 'qa_page.dart'; // ✅ เส้นทางที่ถูก (จาก pages/event ไป pages)
 
@@ -89,6 +90,10 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   EventRegStatus _status = EventRegStatus.notJoined;
   bool _submitting = false;
+  int? _joined;
+  int? _capacity;
+  bool _loadingCounts = true;
+  bool _changed = false;
 
   // ===== สร้างข้อมูลรอบ/วัน =====
   late final List<EventDayDetail> _details = _buildDetails(); // รายการที่ใช้จริงในหน้า
@@ -136,6 +141,50 @@ class _EventDetailPageState extends State<EventDetailPage> {
     ];
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _fetchCounts();
+    _fetchMyStatus();
+  }
+
+  Future<void> _fetchCounts() async {
+    try {
+      final db = DatabaseService();
+      final d = await db.getEventDetailFiber(widget.event.id);
+      final jp = d['current_participation'];
+      final cp = d['max_participation'];
+      setState(() {
+        _joined = jp is int ? jp : int.tryParse('$jp');
+        _capacity = cp is int ? cp : int.tryParse('$cp');
+        _loadingCounts = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingCounts = false);
+    }
+  }
+
+  Future<void> _fetchMyStatus() async {
+    try {
+      final s = await DatabaseService().getMyEventStatusFiber(widget.event.id);
+      if (!mounted) return;
+      if (s == null) return;
+      setState(() {
+        switch (s) {
+          case 'accept':
+            _status = EventRegStatus.joined;
+            break;
+          case 'stall':
+            _status = EventRegStatus.awaitingConfirmation;
+            break;
+          case 'reject':
+          default:
+            _status = EventRegStatus.notJoined;
+        }
+      });
+    } catch (_) {}
+  }
+
   // ===== Labels =====
   String _primaryLabel() {
     switch (_mode) {
@@ -181,15 +230,35 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
     String toast;
     if (_mode == EventRegMode.registerNow) {
-      _status = EventRegStatus.joined;
-      toast = "You're in!";
+      // Join directly (no form)
+      try {
+        await DatabaseService().joinEventNoFormFiber(widget.event.id);
+        _status = EventRegStatus.joined;
+        if (_joined != null) _joined = (_joined ?? 0) + 1;
+        toast = "You're in!";
+        _changed = true;
+      } catch (e) {
+        toast = 'Join failed: $e';
+      }
     } else {
       if (_status == EventRegStatus.awaitingConfirmation) {
-        _status = EventRegStatus.notJoined;
-        toast = "Request canceled";
+        // No cancel API yet
+        toast = "Cancel not available";
       } else {
-        _status = EventRegStatus.awaitingConfirmation;
-        toast = "Request sent";
+        final ok = await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.white,
+          builder: (_) => _JoinFormSheet(eventId: widget.event.id),
+        );
+        if (ok == true) {
+          _status = EventRegStatus.awaitingConfirmation;
+          toast = "Request sent";
+          _changed = true;
+        } else {
+          toast = "Form not submitted";
+        }
       }
     }
 
@@ -199,11 +268,23 @@ class _EventDetailPageState extends State<EventDetailPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+  }
+
+  Future<bool> _onWillPop() async {
+    Navigator.of(context).pop(_changed);
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final e = widget.event;
     final current = _details[_selected];
 
-    return Scaffold(
+    return WillPopScope(
+      onWillPop: _onWillPop,
+      child: Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
         backgroundColor: _bg,
@@ -211,7 +292,9 @@ class _EventDetailPageState extends State<EventDetailPage> {
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.black87),
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () {
+            Navigator.of(context).pop(_changed);
+          },
         ),
         title: const Text(
           'Event  Details',
@@ -268,6 +351,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
                                 _locationRow((current.location ?? e.location)),
                                 const SizedBox(height: 10),
                                 _organizerRow(e.organizer),
+                                _participantsRow(),
                                 const SizedBox(height: 18),
                                 _descriptionSection(
                                   (current.description ?? e.description),
@@ -285,6 +369,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -330,6 +415,12 @@ class _EventDetailPageState extends State<EventDetailPage> {
                       organizerName: (e.organizer == null || e.organizer!.trim().isEmpty)
                           ? 'Organizer'
                           : e.organizer!.trim(),
+                      dataSource: EventQaApiDataSource(
+                        eventId: widget.event.id,
+                        organizerName: (e.organizer == null || e.organizer!.trim().isEmpty)
+                            ? 'Organizer'
+                            : e.organizer!.trim(),
+                      ),
                     ),
                   ),
                 );
@@ -562,6 +653,23 @@ class _EventDetailPageState extends State<EventDetailPage> {
     );
   }
 
+  Widget _participantsRow() {
+    if (_loadingCounts) return const SizedBox.shrink();
+    if (_joined == null && _capacity == null) return const SizedBox.shrink();
+    final j = _joined ?? 0;
+    final c = _capacity ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6.0),
+      child: Row(
+        children: [
+          const Icon(Icons.people_outline, size: 18, color: _textSecondary),
+          const SizedBox(width: 8),
+          Text('$j/$c participants', style: const TextStyle(fontSize: _bodySize, color: _textPrimary)),
+        ],
+      ),
+    );
+  }
+
   // ===== รายละเอียดงาน =====
   Widget _descriptionSection(String? description, {String? notes}) {
     final text = (description == null || description.trim().isEmpty) ? '-' : description.trim();
@@ -653,6 +761,195 @@ class _ExpandableTextState extends State<_ExpandableText> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ========= Join Form Sheet =========
+class _JoinFormSheet extends StatefulWidget {
+  final String eventId;
+  const _JoinFormSheet({required this.eventId});
+
+  @override
+  State<_JoinFormSheet> createState() => _JoinFormSheetState();
+}
+
+class _JoinFormSheetState extends State<_JoinFormSheet> {
+  bool _loading = true;
+  Object? _error;
+  List<Map<String, dynamic>> _questions = const [];
+  final Map<String, TextEditingController> _answers = {};
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final q = await DatabaseService().getEventFormQuestionsFiber(widget.eventId);
+      setState(() {
+        _questions = q;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _answers.values) { c.dispose(); }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    // Validate required
+    for (final q in _questions) {
+      final id = (q['id'] ?? q['_id'] ?? '').toString();
+      final requiredQ = q['required'] == true;
+      final txt = _answers[id]?.text.trim() ?? '';
+      if (requiredQ && txt.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please fill all required fields')),
+        );
+        return;
+      }
+    }
+
+    final answers = <Map<String, dynamic>>[];
+    for (var i = 0; i < _questions.length; i++) {
+      final q = _questions[i];
+      final id = (q['id'] ?? q['_id'] ?? '').toString();
+      final order = (q['order_index'] is int) ? q['order_index'] as int : i;
+      final val = _answers[id]?.text ?? '';
+      answers.add({
+        'question_id': id,
+        'answer_value': val,
+        'order_index': order,
+      });
+    }
+
+    setState(() => _submitting = true);
+    try {
+      await DatabaseService().submitEventFormAnswersFiber(widget.eventId, answers);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Submit failed: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insets = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: insets),
+        child: Material(
+          color: Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text('Request to Join', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text('Failed to load form: $_error'),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                              itemBuilder: (_, i) {
+                                final q = _questions[i];
+                                final id = (q['id'] ?? q['_id'] ?? '').toString();
+                                final text = (q['question_text'] ?? '').toString();
+                                final requiredQ = q['required'] == true;
+                                _answers[id] ??= TextEditingController();
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    RichText(
+                                      text: TextSpan(
+                                        text: text,
+                                        style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w600),
+                                        children: [
+                                          if (requiredQ)
+                                            const TextSpan(text: ' *', style: TextStyle(color: Colors.red)),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    TextField(
+                                      controller: _answers[id],
+                                      maxLines: null,
+                                      decoration: const InputDecoration(
+                                        filled: true,
+                                        fillColor: Color(0xFFF6F6F6),
+                                        border: OutlineInputBorder(borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(10))),
+                                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                              separatorBuilder: (_, __) => const SizedBox(height: 12),
+                              itemCount: _questions.length,
+                            ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _submitting ? null : _submit,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _accent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: _submitting
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Submit Request', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                )
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

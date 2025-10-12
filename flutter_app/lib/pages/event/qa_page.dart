@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
+import '../../services/database_service.dart';
 
 /// ===== THEME =====
 const _bg = AppColors.bg;
@@ -226,6 +227,74 @@ class FakeQaDataSource implements QaDataSource {
       return q;
     }).toList();
     return a;
+  }
+}
+
+/// Backend-powered data source (partial):
+/// - postQuestion uses POST /event/:eventId/qa
+/// - fetchQuestions falls back to empty (no list endpoint yet)
+/// - postAnswer not implemented (route not wired)
+class EventQaApiDataSource implements QaDataSource {
+  final String eventId;
+  final String organizerName;
+  EventQaApiDataSource({required this.eventId, required this.organizerName});
+
+  @override
+  Future<List<QaQuestion>> fetchQuestions() async {
+    final list = await DatabaseService().getEventQaListFiber(eventId);
+    return list.map((m) {
+      final id = (m['id'] ?? m['_id'] ?? '').toString();
+      final txt = (m['questionText'] ?? '').toString();
+      final tsStr = (m['questionCreatedAt'] ?? DateTime.now().toIso8601String()).toString();
+      final ts = DateTime.tryParse(tsStr) ?? DateTime.now();
+      final ansText = m['answerText']?.toString();
+      final answered = ansText != null && ansText.isNotEmpty;
+      final answers = answered
+          ? [QaAnswer(id: 'a_$id', author: organizerName, text: ansText!, time: ts)]
+          : const <QaAnswer>[];
+      return QaQuestion(id: id, author: 'Anonymous', text: txt, time: ts, answered: answered, answers: answers);
+    }).toList(growable: false);
+  }
+
+  @override
+  Future<QaQuestion> postQuestion({required String text}) async {
+    final res = await DatabaseService().postEventQuestionFiber(eventId, text);
+    final id = (res['id'] ?? res['_id'] ?? '').toString();
+    final qText = (res['questionText'] ?? text).toString();
+    final tsStr = (res['questionCreatedAt'] ?? DateTime.now().toIso8601String()).toString();
+    final ts = DateTime.tryParse(tsStr) ?? DateTime.now();
+    final ans = res['answerText']?.toString();
+    final answered = ans != null && ans.isNotEmpty;
+    final answers = answered
+        ? [
+            QaAnswer(
+              id: 'a_${id}',
+              author: organizerName,
+              text: ans,
+              time: ts,
+            )
+          ]
+        : const <QaAnswer>[];
+    return QaQuestion(
+      id: id,
+      author: 'You',
+      text: qText,
+      time: ts,
+      answered: answered,
+      answers: answers,
+    );
+  }
+
+  @override
+  Future<QaAnswer> postAnswer({required String qid, required String text}) async {
+    // Attempt to answer via PATCH /qa/:qaId/answer (may require organizer rights)
+    final res = await DatabaseService().answerEventQaFiber(qid, text);
+    final id = (res['id'] ?? res['_id'] ?? '').toString();
+    final tsStr = (res['answerCreatedAt'] ?? DateTime.now().toIso8601String()).toString();
+    final ts = DateTime.tryParse(tsStr) ?? DateTime.now();
+    final author = organizerName;
+    final ansText = (res['answerText'] ?? text).toString();
+    return QaAnswer(id: 'a_${id}', author: author, text: ansText, time: ts);
   }
 }
 

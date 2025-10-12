@@ -446,9 +446,221 @@ class DatabaseService {
         organizer: _str(ev['org_of_content']),
         isFree: null,
         likeCount: null,
+        capacity: int.tryParse('${ev['max_participation']}'),
+        haveForm: ev['have_form'] == true,
       ));
     }
 
     return items;
+  }
+
+  // GET /event/:event_id -> detail (current_participation, max_participation, form_id, schedules)
+  Future<Map<String, dynamic>> getEventDetailFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final map = jsonDecode(res.body) as Map<String, dynamic>;
+    return map;
+  }
+
+  // POST /event/participate/:event_id (only for events without form)
+  Future<void> joinEventNoFormFiber(String eventId) async {
+    final uri = _buildUri('/event/participate/${Uri.encodeComponent(eventId)}', {});
+    final res = await _client
+        .post(uri, headers: _headers(const {'Accept': 'application/json'}))
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  // GET /event/:eventId/form/questions
+  Future<List<Map<String, dynamic>>> getEventFormQuestionsFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/questions', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final m = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = (m['Questions'] ?? m['questions'] ?? m['data'] ?? const []) as List<dynamic>;
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // POST /event/:eventId/form/answers { answers: [ { question_id, answer_value, order_index } ] }
+  Future<void> submitEventFormAnswersFiber(String eventId, List<Map<String, dynamic>> answers) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/answers', {});
+    final res = await _client
+        .post(
+          uri,
+          headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}),
+          body: jsonEncode({'answers': answers}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  // GET /event/participant/mystatus/:eventId -> { status: "accept"|"stall"|"reject" }
+  Future<String?> getMyEventStatusFiber(String eventId) async {
+    final uri = _buildUri('/event/participant/mystatus/${Uri.encodeComponent(eventId)}', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      return null;
+    }
+    final m = jsonDecode(res.body) as Map<String, dynamic>;
+    final st = m['status'];
+    if (st is String) return st;
+    if (st is Map) {
+      final inner = st['status'];
+      if (inner is String) return inner;
+      if (inner != null) return inner.toString();
+    }
+    return null;
+  }
+
+  // ----- Event management (organizers) -----
+
+  // POST /event { dto.EventRequestDTO }
+  Future<Map<String, dynamic>> createEventFiber(Map<String, dynamic> payload) async {
+    final uri = _buildUri('/event', {});
+    final res = await _client
+        .post(uri,
+            headers: _headers(const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            }),
+            body: jsonEncode(payload))
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 201) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // POST /event/:eventId/form/initialize
+  Future<Map<String, dynamic>> initializeFormFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/initialize', {});
+    final res = await _client
+        .post(uri, headers: _headers(const {'Accept': 'application/json'}))
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // POST /event/:eventId/form/disable
+  Future<void> disableFormFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/disable', {});
+    final res = await _client
+        .post(uri, headers: _headers(const {'Accept': 'application/json'}))
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  // POST /event/:eventId/form/questions { questions: [ {question_text, required, order_index} ] }
+  Future<List<Map<String, dynamic>>> createFormQuestionsFiber(
+      String eventId, List<Map<String, dynamic>> questions) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/questions', {});
+    final res = await _client
+        .post(
+          uri,
+          headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}),
+          body: jsonEncode({'questions': questions}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final m = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = (m['data'] ?? m['Questions'] ?? m['questions'] ?? const []) as List<dynamic>;
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // GET /event/:eventId/form/matrix
+  Future<Map<String, dynamic>> getFormMatrixFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/form/matrix', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // PUT /event/participant/status { user_id, event_id, status }
+  Future<void> updateParticipantStatusFiber({
+    required String userId,
+    required String eventId,
+    required String status, // accept|stall|reject
+  }) async {
+    final uri = _buildUri('/event/participant/status', {});
+    final res = await _client
+        .put(
+          uri,
+          headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}),
+          body: jsonEncode({'user_id': userId, 'event_id': eventId, 'status': status}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 201) {
+      throw HttpException('PUT $uri -> ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  // DELETE /event/:event_id (soft delete)
+  Future<void> deleteEventFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}', {});
+    final res = await _client.delete(uri, headers: _headers()).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('DELETE $uri -> ${res.statusCode}: ${res.body}');
+    }
+  }
+
+  // POST /event/:eventId/qa { questionText }
+  Future<Map<String, dynamic>> postEventQuestionFiber(String eventId, String questionText) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/qa', {});
+    final res = await _client
+        .post(
+          uri,
+          headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}),
+          body: jsonEncode({'questionText': questionText}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 201) {
+      throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // PATCH /qa/:qaId/answer { answerText }
+  Future<Map<String, dynamic>> answerEventQaFiber(String qaId, String answerText) async {
+    final uri = _buildUri('/qa/${Uri.encodeComponent(qaId)}/answer', {});
+    final res = await _client
+        .patch(
+          uri,
+          headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}),
+          body: jsonEncode({'answerText': answerText}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) {
+      throw HttpException('PATCH $uri -> ${res.statusCode}: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  // GET /event/:eventId/qa -> [ EventQAResponse ]
+  Future<List<Map<String, dynamic>>> getEventQaListFiber(String eventId) async {
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/qa', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 }
