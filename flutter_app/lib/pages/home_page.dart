@@ -8,6 +8,7 @@ import '../models/post.dart';
 import 'profile/profile_page.dart';
 import 'post_detail.dart';
 import '../services/database_service.dart';
+import 'explore/hashtag_feed_page.dart';
 
 import '../components/filter_pill.dart';
 import '../components/filter_sheet.dart';
@@ -346,6 +347,12 @@ class _HomePageState extends State<HomePage> {
             onToggleLike: () => _toggleLike(p),
             onCommentTap: () => _openComments(p),
             onCardTap: () => _openComments(p),
+            onHashtagTap: (tag) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => HashtagFeedPage(hashtag: tag)),
+              );
+            },
             onAvatarTap: () {
               Navigator.push(
                 context,

@@ -5,6 +5,7 @@ import 'package:flutter_app/components/post_card.dart';
 import 'package:flutter_app/models/post.dart' as models;
 import 'package:flutter_app/services/database_service.dart';
 import 'profile/profile_page.dart';
+import 'explore/hashtag_feed_page.dart';
 
 class PostPage extends StatefulWidget {
   final models.Post post;
@@ -239,6 +240,12 @@ class _PostPageState extends State<PostPage> {
     onToggleLike: _toggleLike,
     onCommentTap: _focusCommentField,
     onCardTap: () {}, // ไม่ต้องทำอะไรในหน้ารายละเอียด
+    onHashtagTap: (tag) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => HashtagFeedPage(hashtag: tag)),
+      );
+    },
     onAvatarTap: () {
       Navigator.push(
         context,

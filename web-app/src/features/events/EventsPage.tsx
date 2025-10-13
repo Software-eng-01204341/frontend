@@ -10,6 +10,8 @@ const EventsPage: React.FC = () => {
   const [orgs, setOrgs] = useState<WhereResp["orgs"]>([]);
   const [rows, setRows] = useState<EventDoc[]>([]);
 
+  // All events only
+
   // Create form state (minimal)
   const [topic, setTopic] = useState("");
   const [nodeIdHex, setNodeIdHex] = useState("");
@@ -35,6 +37,8 @@ const EventsPage: React.FC = () => {
   }
 
   useEffect(() => { refetch(); }, []);
+
+  // nothing else here
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:io' show Platform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,7 +20,21 @@ class AuthService {
   String? _token;
   bool _inited = false;
 
-  String get apiBase => base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+  String get apiBase {
+    var b = base;
+    // On Android emulator, localhost refers to the emulator. Use 10.0.2.2 to reach host.
+    if (!kIsWeb) {
+      try {
+        if (Platform.isAndroid) {
+          if (b.contains('127.0.0.1')) b = b.replaceAll('127.0.0.1', '10.0.2.2');
+          if (b.contains('localhost')) b = b.replaceAll('localhost', '10.0.2.2');
+        }
+      } catch (_) {
+        // Platform not available (some targets); ignore
+      }
+    }
+    return b.endsWith('/') ? b.substring(0, b.length - 1) : b;
+  }
 
   String? get token => _token;
   bool get isAuthed => (_token != null && _token!.isNotEmpty);

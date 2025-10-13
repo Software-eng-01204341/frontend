@@ -678,3 +678,139 @@ export async function createEvent(body: {
 export async function deleteEvent(id: string) {
   await apiFetch<void>(`/event/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+
+// -------- Event Management (participants) --------
+
+export type ManagedEventSummary = {
+  eventId: string;
+  topic?: string;
+  max_participation?: number;
+  pendingCount?: number;
+  acceptedCount?: number;
+};
+
+export type EventParticipantRow = {
+  user_id: string;
+  first_name?: string;
+  last_name?: string;
+  role?: string; // organizer | participant
+  status?: string; // accept | stall | reject
+  response_id?: string; // if form submitted
+};
+
+export type FormMatrix = {
+  form_id: string;
+  questions: { id: string; text: string }[];
+  responses: { user_id: string; first_name?: string; last_name?: string; status?: string; answers: string[] }[];
+};
+
+// Events that current user manages (organizer)
+export async function listManagedEvents(): Promise<ManagedEventSummary[]> {
+  const rows = await apiFetch<any[]>(`/event/managed`).catch(() => [] as any[]);
+  return rows.map((r: any) => ({
+    eventId: String(r?.eventId || r?.event_id || r?.id || r?._id || ''),
+    topic: r?.topic,
+    max_participation: r?.max_participation ?? r?.maxPart ?? r?.max_participation,
+    pendingCount: r?.pendingCount ?? r?.stallCount,
+    acceptedCount: r?.acceptedCount ?? r?.acceptCount,
+  }));
+}
+
+// List participants for an event (optionally filter by role/status)
+export async function listEventParticipants(eventId: string, opts?: { role?: string; status?: string }): Promise<EventParticipantRow[]> {
+  const qs = new URLSearchParams();
+  if (opts?.role) qs.set('role', opts.role);
+  if (opts?.status) qs.set('status', opts.status);
+  const path = `/event/${encodeURIComponent(eventId)}/participants${qs.toString() ? `?${qs.toString()}` : ''}`;
+  const rows = await apiFetch<any[]>(path).catch(() => [] as any[]);
+  return rows.map((r: any) => ({
+    user_id: String(r?.user_id || r?.userId || ''),
+    first_name: r?.first_name,
+    last_name: r?.last_name,
+    role: r?.role,
+    status: r?.status,
+    response_id: r?.response_id || '',
+  }));
+}
+
+export async function updateParticipantStatus(payload: { user_id: string; event_id: string; status: 'accept' | 'stall' | 'reject' }) {
+  return apiFetch<{ message?: string }>(`/event/participant/status`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function getEventFormMatrix(eventId: string): Promise<FormMatrix> {
+  const res = await apiFetch<any>(`/event/${encodeURIComponent(eventId)}/form/matrix`).catch(() => null);
+  if (!res) return { form_id: '', questions: [], responses: [] };
+  const data = (res.data ?? res) as any;
+  return {
+    form_id: String(data?.form_id || data?.formId || ''),
+    questions: Array.isArray(data?.questions) ? data.questions.map((q: any) => ({ id: String(q?.id || ''), text: String(q?.text || '') })) : [],
+    responses: Array.isArray(data?.responses) ? data.responses.map((u: any) => ({
+      user_id: String(u?.user_id || ''),
+      first_name: u?.first_name,
+      last_name: u?.last_name,
+      status: u?.status,
+      answers: Array.isArray(u?.answers) ? u.answers.map((a: any) => String(a)) : [],
+    })) : [],
+  } as FormMatrix;
+}
+
+// -------- Event Detail + Form Management --------
+
+export async function getEventDetail(eventId: string) {
+  const raw = await apiFetch<any>(`/event/${encodeURIComponent(eventId)}`).catch(() => null);
+  if (!raw) return null;
+  // Map dto.EventDetail into EventDoc-like shape
+  const out: Partial<EventDoc> & { have_form?: boolean; form_id?: string } = {
+    id: raw?.event_id || raw?.id || raw?._id,
+    _id: raw?.event_id || raw?.id || raw?._id,
+    topic: raw?.topic,
+    description: raw?.description,
+    max_participation: raw?.max_participation,
+    posted_as: raw?.posted_as,
+    visibility: raw?.visibility,
+    status: raw?.status,
+    have_form: !!raw?.have_form,
+  } as any;
+  if ((raw as any)?.form_id) (out as any).form_id = (raw as any).form_id;
+  return out;
+}
+
+export type FormQuestion = {
+  id?: string;
+  question_text: string;
+  required: boolean;
+  order_index: number;
+};
+
+export async function getEventFormQuestions(eventId: string): Promise<FormQuestion[]> {
+  const res = await apiFetch<any>(`/event/${encodeURIComponent(eventId)}/form/questions`).catch(() => null);
+  const arr = Array.isArray(res?.Questions) ? res?.Questions : Array.isArray(res) ? res : [];
+  return arr.map((q: any) => ({
+    id: String(q?.id || q?._id || ''),
+    question_text: String(q?.question_text || ''),
+    required: !!q?.required,
+    order_index: Number.isFinite(q?.order_index) ? q.order_index : 0,
+  }));
+}
+
+export async function saveEventFormQuestions(eventId: string, questions: FormQuestion[]) {
+  const payload = {
+    questions: questions
+      .slice()
+      .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+      .map(q => ({
+        question_text: q.question_text,
+        required: !!q.required,
+        order_index: Number(q.order_index) || 0,
+      })),
+  };
+  return apiFetch<any>(`/event/${encodeURIComponent(eventId)}/form/questions`, { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function initializeEventForm(eventId: string) {
+  return apiFetch<any>(`/event/${encodeURIComponent(eventId)}/form/initialize`, { method: 'POST' });
+}
+
+export async function disableEventForm(eventId: string) {
+  return apiFetch<any>(`/event/${encodeURIComponent(eventId)}/form/disable`, { method: 'POST' });
+}

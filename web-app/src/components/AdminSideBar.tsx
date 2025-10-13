@@ -26,7 +26,6 @@ const AdminSideBar = () => {
     { to: "/users", label: "Users", icon: UsersIcon },
     { to: "/roles", label: "Roles", icon: ShieldIcon },
     { to: "/post",  label: "Posts", icon: PostIcon },
-    { to: "/events", label: "Events", icon: EventsIcon },
   ]), []);
 
   return (
@@ -73,6 +72,47 @@ const AdminSideBar = () => {
                   </NavLink>
                 </li>
               ))}
+
+              {/* Events group */}
+              <li>
+                <div className={`flex items-center gap-3 rounded-lg px-2 ${isOpen ? "py-2" : "py-2.5 justify-center"} text-emerald-900/80 dark:text-emerald-100/70`}>
+                  <EventsIcon className={`w-4 h-4 ${isOpen ? "opacity-90" : ""}`} />
+                  {isOpen && <span className="truncate text-sm font-medium">Events</span>}
+                </div>
+                {/* sub links */}
+                <div className={isOpen ? "pl-7" : "pl-2"}>
+                  <NavLink
+                    to="/events"
+                    title="All Events"
+                    className={({ isActive }) =>
+                      `block rounded-lg ${isOpen ? "px-2 py-1.5" : "px-0 py-1.5 text-center"} text-sm transition
+                      ${isActive ? "bg-emerald-100/70 text-emerald-800 dark:bg-emerald-800/60 dark:text-emerald-100" : "text-emerald-900/80 dark:text-emerald-100/70 hover:bg-emerald-100/50 dark:hover:bg-emerald-800/40"}`
+                    }
+                  >
+                    {isOpen ? "All Events" : "All"}
+                  </NavLink>
+                  <NavLink
+                    to="/events/create"
+                    title="Create Event"
+                    className={({ isActive }) =>
+                      `block rounded-lg ${isOpen ? "px-2 py-1.5" : "px-0 py-1.5 text-center"} text-sm transition
+                      ${isActive ? "bg-emerald-100/70 text-emerald-800 dark:bg-emerald-800/60 dark:text-emerald-100" : "text-emerald-900/80 dark:text-emerald-100/70 hover:bg-emerald-100/50 dark:hover:bg-emerald-800/40"}`
+                    }
+                  >
+                    {isOpen ? "Create Event" : "Create"}
+                  </NavLink>
+                  <NavLink
+                    to="/events/participants"
+                    title="Participant Management"
+                    className={({ isActive }) =>
+                      `block rounded-lg ${isOpen ? "px-2 py-1.5" : "px-0 py-1.5 text-center"} text-sm transition
+                      ${isActive ? "bg-emerald-100/70 text-emerald-800 dark:bg-emerald-800/60 dark:text-emerald-100" : "text-emerald-900/80 dark:text-emerald-100/70 hover:bg-emerald-100/50 dark:hover:bg-emerald-800/40"}`
+                    }
+                  >
+                    {isOpen ? "Participant Management" : "Manage"}
+                  </NavLink>
+                </div>
+              </li>
             </ul>
           </nav>
 

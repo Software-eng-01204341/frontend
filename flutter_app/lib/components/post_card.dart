@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_app/components/app_colors.dart';
 import 'package:flutter_app/models/post.dart' as models;
 import 'package:video_player/video_player.dart';
@@ -454,6 +455,7 @@ class PostCard extends StatelessWidget {
   // การคลิกอื่น ๆ
   final VoidCallback? onCardTap;
   final VoidCallback? onAvatarTap;
+  final void Function(String hashtag)? onHashtagTap;
 
   const PostCard({
     super.key,
@@ -465,6 +467,7 @@ class PostCard extends StatelessWidget {
     this.onCommentTap,
     this.onCardTap,
     this.onAvatarTap,
+    this.onHashtagTap,
   });
 
   ImageProvider? _safeAvatar(String? src) {
@@ -564,12 +567,8 @@ class PostCard extends StatelessWidget {
 
             const SizedBox(height: 10),
 
-            // ข้อความ
-            if (post.message.isNotEmpty)
-              Text(
-                post.message,
-                style: const TextStyle(fontSize: 13, height: 1.35, color: Colors.black87),
-              ),
+            // ข้อความ (ทำ hashtag ให้คลิกได้)
+            if (post.message.isNotEmpty) _buildMessageWithHashtags(context, post.message),
 
             // แกลเลอรีสื่อ (ถ้ามี)
             if (media.isNotEmpty) ...[
@@ -634,6 +633,49 @@ class PostCard extends StatelessWidget {
       '${dt.day.toString().padLeft(2, '0')}/'
       '${dt.month.toString().padLeft(2, '0')}/'
       '${dt.year}';
+
+  // ----- Helpers: clickable hashtags in message -----
+  Widget _buildMessageWithHashtags(BuildContext context, String text) {
+    final baseStyle = const TextStyle(fontSize: 13, height: 1.35, color: Colors.black87);
+    final spans = _buildHashtagSpans(context, text, baseStyle);
+    return RichText(text: TextSpan(style: baseStyle, children: spans));
+  }
+
+  List<InlineSpan> _buildHashtagSpans(BuildContext context, String text, TextStyle baseStyle) {
+    // Simple hashtag regex (alnum + underscore). Adjust if you support other scripts.
+    final re = RegExp(r"#[A-Za-z0-9_]+", multiLine: true);
+    final spans = <InlineSpan>[];
+    int idx = 0;
+    for (final m in re.allMatches(text)) {
+      if (m.start > idx) {
+        spans.add(TextSpan(text: text.substring(idx, m.start)));
+      }
+      final tagWithHash = text.substring(m.start, m.end);
+      final tag = tagWithHash.replaceFirst('#', '');
+      spans.add(
+        TextSpan(
+          text: tagWithHash,
+          style: baseStyle.copyWith(
+            color: AppColors.deepGreen,
+            fontWeight: FontWeight.w700,
+            decoration: TextDecoration.underline,
+            decorationStyle: TextDecorationStyle.dotted,
+          ),
+          recognizer: TapGestureRecognizer()
+            ..onTap = () {
+              if (onHashtagTap != null) {
+                onHashtagTap!(tag);
+              }
+            },
+        ),
+      );
+      idx = m.end;
+    }
+    if (idx < text.length) {
+      spans.add(TextSpan(text: text.substring(idx)));
+    }
+    return spans;
+  }
 }
 
 class _Chip extends StatelessWidget {

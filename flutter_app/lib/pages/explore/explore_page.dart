@@ -25,7 +25,7 @@ class _ExplorePageState extends State<ExplorePage> {
   String? _error;
 
   String _location = 'ประเทศไทย';
-  final String _category = 'trending';
+  final String _category = 'all';
   String? _nextCursor;
 
   List<tr.TrendItem> _items = [];

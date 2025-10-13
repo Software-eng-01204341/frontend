@@ -14,7 +14,7 @@ class DatabaseService {
   final String baseUrl;
   final http.Client _client;
   DatabaseService({String? baseUrl, http.Client? client})
-      : baseUrl = baseUrl ?? AuthService.I.base,
+      : baseUrl = baseUrl ?? AuthService.I.apiBase,
         _client = client ?? http.Client();
 
   Uri _buildUri(String path, Map<String, String?> qp) {
@@ -211,35 +211,96 @@ class DatabaseService {
     return PagedResult(items: items, nextCursor: next);
   }
 
-  // ---------- Trends (centralized) ----------
+  // ---------- Trends (trending tags + posts) ----------
+  // Integrates with backend endpoints:
+  // - GET /trending/today  (top hashtags today)
+  // - GET /trending/all    (top hashtags overall)
+  // - GET /trending/posts?tag=...
+  // Existing ExplorePage calls this with a 'category' string —
+  // treat 'today' or 'trending' as /trending/today, and 'all' as /trending/all.
   Future<TrendsResponse> getTrends({
-    required String location,
+    required String location, // ignored by backend; kept for UI context
     required String category,
     String? cursor,
     int limit = 20,
   }) async {
-    final b = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-    final uri = Uri.parse('$b/trends').replace(queryParameters: {
-      'location': location,
-      'category': category,
-      'limit': '$limit',
-      if (cursor != null) 'cursor': cursor,
-    });
+    // Choose endpoint by category; keep backward-compat for 'trending'
+    final scope = category.toLowerCase();
+    final path = (scope == 'all') ? '/trending/all' : '/trending/today';
+    final uri = _buildUri(path, const {});
 
     try {
-      final resp = await _client
-          .get(uri, headers: _headers(const {'Accept': 'application/json'}))
-          .timeout(const Duration(seconds: 12));
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final items = (data['items'] as List)
-            .map((e) => TrendItem.fromJson(e as Map<String, dynamic>))
-            .toList();
-        final next = data['nextCursor'] as String?;
-        return TrendsResponse(items: items, nextCursor: next);
+      final resp = await _get(uri, extra: const {'Accept': 'application/json'});
+      if (resp.statusCode != 200) {
+        return _mockTrends(location: location, category: category, cursor: cursor, limit: limit);
       }
-      return _mockTrends(location: location, category: category, cursor: cursor, limit: limit);
+
+      final body = resp.body.trim();
+      if (body.isEmpty) {
+        return TrendsResponse(items: const <TrendItem>[], nextCursor: null);
+      }
+
+      final parsed = jsonDecode(body);
+      List<dynamic> list;
+      if (parsed is List) {
+        list = parsed;
+      } else if (parsed is Map<String, dynamic>) {
+        // Try common containers
+        list = (parsed['items'] ?? parsed['data'] ?? parsed['tags'] ?? parsed['trending']) as List<dynamic>? ?? const [];
+      } else {
+        list = const [];
+      }
+
+      int i = 0;
+      String normalizeTag(dynamic v) {
+        if (v == null) return '';
+        if (v is String) return v.replaceAll('#', '').trim();
+        if (v is Map<String, dynamic>) {
+          final cand = (v['tag'] ?? v['hashtag'] ?? v['name'] ?? v['title'] ?? v['key'] ?? '').toString();
+          return cand.replaceAll('#', '').trim();
+        }
+        return v.toString().replaceAll('#', '').trim();
+      }
+
+      int? normalizeCount(dynamic v) {
+        if (v == null) return null;
+        if (v is int) return v;
+        if (v is String) return int.tryParse(v);
+        return int.tryParse(v.toString());
+      }
+
+      final items = <TrendItem>[];
+      for (final e in list) {
+        String tag;
+        int? count;
+        String? ctx;
+        if (e is String) {
+          tag = normalizeTag(e);
+          count = null;
+          ctx = null;
+        } else if (e is Map<String, dynamic>) {
+          tag = normalizeTag(e);
+          count = normalizeCount(e['count'] ?? e['postCount'] ?? e['posts'] ?? e['usage']);
+          final c = e['context'];
+          if (c is String && c.trim().isNotEmpty) ctx = c.trim();
+        } else {
+          tag = normalizeTag(e);
+          count = null;
+          ctx = null;
+        }
+        if (tag.isEmpty) continue;
+        items.add(TrendItem(
+          title: '#$tag',
+          tag: tag,
+          rank: (++i),
+          postCount: count,
+          context: ctx ?? (scope == 'all' ? 'Trending (All time)' : 'Trending Today'),
+        ));
+      }
+
+      return TrendsResponse(items: items, nextCursor: null);
     } catch (_) {
+      // Network/parse error → fallback to mock for now
       return _mockTrends(location: location, category: category, cursor: cursor, limit: limit);
     }
   }
@@ -291,6 +352,44 @@ class DatabaseService {
     final next = end < list.length ? '$end' : null;
 
     return TrendsResponse(items: pageItems, nextCursor: next);
+  }
+
+  // GET /trending/posts?tag=...
+  // Returns list of posts for a given hashtag. Backend may not paginate; wrap as single page.
+  Future<PagedResult<Post>> getTrendingPostsByTag({
+    required String tag,
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final uri = _buildUri('/trending/posts', {
+      'tag': tag.replaceAll('#', '').trim(),
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      if (limit > 0) 'limit': '$limit',
+    });
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final body = res.body.trim();
+    if (body.isEmpty) return PagedResult(items: const <Post>[], nextCursor: null);
+    final parsed = jsonDecode(body);
+    List<dynamic> list;
+    String? next;
+    if (parsed is List) {
+      list = parsed;
+      next = null;
+    } else if (parsed is Map<String, dynamic>) {
+      list = (parsed['items'] ?? parsed['data'] ?? parsed['posts']) as List<dynamic>? ?? const [];
+      next = (parsed['next_cursor'] ?? parsed['nextCursor'])?.toString();
+    } else {
+      list = const [];
+      next = null;
+    }
+    final items = list
+        .whereType<Map<String, dynamic>>()
+        .map((j) => Post.fromJson(j))
+        .toList();
+    return PagedResult(items: items, nextCursor: next);
   }
 
   // ---------- Users ----------
