@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../services/database_service.dart';
 
 void main() => runApp(const CreateEventApp());
 
@@ -87,11 +88,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
   final _organizer = TextEditingController();
   final _capacity = TextEditingController(text: '200'); // Max Registrants
 
-  // Categories (multi)
-  final List<String> _allCats = const [
-    'Academic','Career','Social','Sports','Cultural','Campus','Other'
-  ];
-  final Set<String> _selectedCats = {};
+  // Categories removed
 
   // Roles (multi) — NEW
   final List<String> _allRoles = const [
@@ -106,6 +103,14 @@ class _CreateEventPageState extends State<CreateEventPage> {
   // Days
   final List<DayPlan> _days = [];
 
+  // Organizer org dropdown (manageable orgs)
+  List<Map<String, dynamic>> _manageableOrgs = const [];
+  String? _selectedOrganizerPath;
+
+  // Visibility audience selection
+  final Set<String> _selectedAudience = <String>{};
+  List<Map<String, String>> _orgNodesCache = const [];
+
   @override
   void initState() {
     super.initState();
@@ -113,7 +118,6 @@ class _CreateEventPageState extends State<CreateEventPage> {
     _name.text = 'Open House ${now.year + 1}';
     _description.text = 'Campus tour and activities';
     _organizer.text = 'KU PR';
-    _selectedCats.add('Campus');
     _selectedRoles.add('Student'); // ค่าเริ่มต้นอย่างน้อย 1 role
     _days.add(DayPlan(
       date: DateTime(now.year + 1, 1, 15),
@@ -122,6 +126,9 @@ class _CreateEventPageState extends State<CreateEventPage> {
       location: 'Sports Center',
       note: 'Registration desk at the left entrance.',
     ));
+
+    _loadManageableOrgs();
+    // preload manageable orgs; audience picker loads on demand
   }
 
   // ---- Utils (no intl) ----
@@ -152,25 +159,144 @@ class _CreateEventPageState extends State<CreateEventPage> {
     if (t != null) setState(() => start ? _days[i].start = t : _days[i].end = t);
   }
 
-  // ---- Category picker ----
-  Future<void> _openCategoryPicker() async {
-    final temp = _selectedCats.toSet();
+  Future<void> _loadManageableOrgs() async {
+    try {
+      final list = await DatabaseService().getManageableOrgsFiber();
+      setState(() {
+        _manageableOrgs = list;
+        if (list.isNotEmpty) {
+          _selectedOrganizerPath ??= (list.first['org_path'] ?? '').toString();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openAudiencePicker() async {
+    final temp = _selectedAudience.toSet();
+    // Load all org nodes once, then do client-side search
+    if (_orgNodesCache.isEmpty) {
+      try {
+        final tree = await DatabaseService().getOrgTreeFiber(start: '/');
+        _orgNodesCache = _flattenOrgTree(tree);
+      } catch (_) {}
+    }
+
     await showModalBottomSheet(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _multiSelectSheet(
-        title: 'Select Categories',
-        options: _allCats,
-        initial: temp,
-        onDone: (result) => setState(() {
-          _selectedCats
-            ..clear()
-            ..addAll(result);
-        }),
-      ),
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        String search = '';
+        List<Map<String, String>> results = List<Map<String, String>>.from(_orgNodesCache);
+
+        return StatefulBuilder(
+          builder: (context, setS) {
+            void doSearch(String q) {
+              final qq = q.trim().toLowerCase();
+              setS(() {
+                if (qq.isEmpty) {
+                  results = List<Map<String, String>>.from(_orgNodesCache);
+                } else {
+                  results = _orgNodesCache.where((m) {
+                    final label = (m['label'] ?? '').toLowerCase();
+                    final shortn = (m['shortname'] ?? '').toLowerCase();
+                    final path = (m['org_path'] ?? '').toLowerCase();
+                    return label.contains(qq) || shortn.contains(qq) || path.contains(qq);
+                  }).toList(growable: false);
+                }
+              });
+            }
+            return SafeArea(
+              child: SizedBox(
+                height: 420,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Select Audience (Visibility)', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(
+                          child: TextField(
+                            decoration: const InputDecoration(hintText: 'Search org units'),
+                            onChanged: (v) { search = v; },
+                            onSubmitted: (v) { doSearch(v); },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(onPressed: () => doSearch(search), child: const Text('Search')),
+                      ]),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: results.length,
+                          itemBuilder: (context, i) {
+                            final m = results[i];
+                            final path = m['org_path'] ?? '';
+                            final label = (m['shortname'] ?? m['label'] ?? path);
+                            final selected = temp.contains(path);
+                            return ListTile(
+                              dense: true,
+                              leading: Checkbox(
+                                value: selected,
+                                onChanged: (_) => setS(() {
+                                  if (selected) temp.remove(path); else temp.add(path);
+                                }),
+                              ),
+                              title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onTap: () => setS(() {
+                                if (selected) temp.remove(path); else temp.add(path);
+                              }),
+                            );
+                          },
+                        ),
+                      ),
+                      Row(children: [
+                        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))),
+                        const SizedBox(width: 8),
+                        Expanded(child: FilledButton(onPressed: () { setState(() { _selectedAudience
+                          ..clear()
+                          ..addAll(temp);
+                        }); Navigator.pop(context); }, child: const Text('Apply'))),
+                      ]),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
+
+  List<Map<String, String>> _flattenOrgTree(dynamic root) {
+    final out = <Map<String, String>>[];
+    void walk(dynamic node) {
+      if (node is Map) {
+        final path = (node['org_path'] ?? '').toString();
+        final label = (node['label'] ?? '').toString();
+        final shortn = (node['short_name'] ?? '').toString();
+        if (path.isNotEmpty) {
+          out.add({'org_path': path, 'label': label, 'shortname': shortn});
+        }
+        final children = node['children'];
+        if (children is List) {
+          for (final c in children) { walk(c); }
+        }
+      }
+      if (node is List) {
+        for (final c in node) { walk(c); }
+      }
+    }
+    walk(root);
+    return out;
+  }
+
+  // Category picker removed
 
   // ---- Role picker (เหมือน category) ----
   Future<void> _openRolePicker() async {
@@ -269,7 +395,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
     if (_name.text.trim().isEmpty) err ??= 'Please enter Event Name';
     if (_description.text.trim().isEmpty) err ??= 'Please enter Event Description';
     if (_organizer.text.trim().isEmpty) err ??= 'Please enter Organizer';
-    if (_selectedCats.isEmpty) err ??= 'Please select at least one Category';
+    // categories removed
     if (_selectedRoles.isEmpty) err ??= 'Please select at least one Role';
     if (_capacity.text.trim().isEmpty || int.tryParse(_capacity.text.trim()) == null) {
       err ??= 'Please provide a valid number for Max Registrants';
@@ -297,7 +423,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
       'id': 'e${DateTime.now().millisecondsSinceEpoch}',
       'name': _name.text.trim(),
       'description': _description.text.trim(),
-      'categories': _selectedCats.toList(),
+      // categories removed
       'allowedRoles': _selectedRoles.toList(), // NEW
       'organizer': _organizer.text.trim(),
       'maxRegistrants': _toInt(_capacity.text),
@@ -352,30 +478,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             ),
             const SizedBox(height: 16),
 
-            // Categories
-            _titleRow('Categories', Icons.category_outlined, const Color(0xFF00BCD4)),
-            const SizedBox(height: 8),
-            if (_selectedCats.isNotEmpty)
-              Wrap(
-                spacing: 8,
-                runSpacing: -4,
-                children: _selectedCats
-                    .map((c) => Chip(
-                          label: Text(c),
-                          onDeleted: () => setState(() => _selectedCats.remove(c)),
-                        ))
-                    .toList(),
-              ),
-            if (_selectedCats.isNotEmpty) const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _openCategoryPicker,
-                icon: const Icon(Icons.add),
-                label: const Text('Add category'),
-              ),
-            ),
-            const SizedBox(height: 16),
+            // Categories section removed
 
             // Roles (NEW)
             _titleRow('Who can register?', Icons.verified_user_outlined, const Color(0xFF9C27B0)),
@@ -402,10 +505,58 @@ class _CreateEventPageState extends State<CreateEventPage> {
             ),
             const SizedBox(height: 16),
 
-            // Organizer
+            // Organizer (dropdown, manageable orgs)
             _titleRow('Organizer', Icons.apartment_outlined, const Color(0xFFFF9800)),
             const SizedBox(height: 8),
-            TextFormField(controller: _organizer, decoration: const InputDecoration(hintText: 'Organizer / Host')),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              value: _selectedOrganizerPath,
+              hint: const Text('Select organizer org unit'),
+              menuMaxHeight: 320,
+              items: _manageableOrgs.map((m) {
+                final path = (m['org_path'] ?? '').toString();
+                final label = (m['short_name'] ?? m['shortname'] ?? m['name'] ?? path).toString();
+                return DropdownMenuItem<String>(
+                  value: path,
+                  child: Text(label, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (v) => setState(() => _selectedOrganizerPath = v),
+            ),
+            const SizedBox(height: 16),
+
+            // Visibility (Audience) — dropdown-like launcher with fixed-height scrollable sheet
+            _titleRow('Visibility (Audience)', Icons.lock_open_outlined, const Color(0xFF6D4C41)),
+            const SizedBox(height: 8),
+            _ghostButton(
+              onTap: _openAudiencePicker,
+              child: Row(children: [
+                const Icon(Icons.groups_2_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _selectedAudience.isEmpty
+                      ? 'Select audience org units'
+                      : 'Selected: ${_selectedAudience.length} orgs',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.arrow_drop_down_rounded),
+              ]),
+            ),
+            if (_selectedAudience.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: -4,
+                children: _selectedAudience.map((p) => Chip(
+                  label: Text(p),
+                  onDeleted: () => setState(() => _selectedAudience.remove(p)),
+                )).toList(),
+              ),
+            ],
             const SizedBox(height: 16),
 
             // Max Registrants

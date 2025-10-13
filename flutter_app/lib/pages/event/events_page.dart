@@ -9,6 +9,7 @@ import '../../components/filter_sheet.dart';
 import 'event_details_page.dart';
 import 'create_event_page.dart';
 import 'request_page.dart';
+import 'manage_participants_page.dart';
 import '../../services/database_service.dart';
 
 /// แทนที่ด้วยแหล่งจริงของ roles ในแอปคุณ เช่น จาก Provider/Bloc/AuthService
@@ -133,9 +134,9 @@ class _EventsPageState extends State<EventsPage> {
 
   Future<void> _goRequests() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const RequestPage()),
+      MaterialPageRoute(builder: (_) => const ManageParticipantsPage()),
     );
-    if (mounted) _loadPendingRequests(); // รีเฟรช badge
+    if (mounted) _loadPendingRequests(); // refresh badge (optional)
   }
 
   @override

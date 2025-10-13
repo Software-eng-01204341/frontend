@@ -663,4 +663,63 @@ class DatabaseService {
     if (data is! List) return const <Map<String, dynamic>>[];
     return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
+
+  // ===== New: Event management helpers =====
+  // GET /event/managed -> [ { eventId, topic, pendingCount, acceptedCount, max_participation } ]
+  Future<List<Map<String, dynamic>>> getManagedEventsFiber() async {
+    final uri = _buildUri('/event/managed', {});
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // GET /event/:eventId/participants?status=accept|stall|reject&role=participant|organizer
+  Future<List<Map<String, dynamic>>> getEventParticipantsFiber(
+      String eventId, {String? status, String? role}) async {
+    final qp = <String, String>{};
+    if (status != null && status.isNotEmpty) qp['status'] = status;
+    if (role != null && role.isNotEmpty) qp['role'] = role;
+    final uri = _buildUri('/event/${Uri.encodeComponent(eventId)}/participants', qp);
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // GET /event/manageable-orgs?search=
+  Future<List<Map<String, dynamic>>> getManageableOrgsFiber({String? search}) async {
+    final uri = _buildUri('/event/manageable-orgs', {
+      if (search != null && search.isNotEmpty) 'search': search,
+    });
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // GET /org/units?start=&search=&limit=
+  Future<List<Map<String, dynamic>>> getOrgUnitsSearchFiber({String? start, String? search, int? limit}) async {
+    final qp = <String, String>{};
+    if (start != null && start.isNotEmpty) qp['start'] = start;
+    if (search != null && search.isNotEmpty) qp['search'] = search;
+    if (limit != null && limit > 0) qp['limit'] = '$limit';
+    final uri = _buildUri('/org/units', qp);
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
 }
