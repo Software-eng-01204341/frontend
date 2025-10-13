@@ -33,12 +33,15 @@ class _EventsPageState extends State<EventsPage> {
   int _activeFiltersCount = 0;
   FilterSheetResult _filters = const FilterSheetResult();
   int _pendingRequests = 1; // mock: ใส่จำนวนจริงจาก API ได้
+  bool _canCreate = false;   // derived from /event/manageable-orgs
+  bool _canManage = false;   // derived from /event/managed
 
   @override
   void initState() {
     super.initState();
     _future = _fetchEventsFiber();
     _loadPendingRequests();
+    _loadEventAbilities();
   }
 
   Future<List<_EventVM>> _fetchEventsFiber() async {
@@ -51,14 +54,51 @@ class _EventsPageState extends State<EventsPage> {
     final futures = list.map((e) async {
       int joined = 0;
       int capacity = e.capacity ?? 0;
+      List<EventDayDetail> dayDetails = const [];
       try {
         final d = await db.getEventDetailFiber(e.id);
         final jp = d['current_participation'];
         final cp = d['max_participation'];
         if (jp is int) joined = jp; else if (jp != null) joined = int.tryParse('$jp') ?? 0;
         if (cp is int) capacity = cp; else if (cp != null) capacity = int.tryParse('$cp') ?? capacity;
+
+        // Build multi-day details from schedules if available
+        final raw = d['schedules'];
+        if (raw is List && raw.isNotEmpty) {
+          DateTime? _parse(dynamic v) {
+            if (v == null) return null;
+            if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
+            final s = v.toString();
+            return DateTime.tryParse(s);
+          }
+          String? _str(dynamic v) => v == null ? null : v.toString();
+
+          final items = <EventDayDetail>[];
+          for (final s in raw) {
+            if (s is! Map) continue;
+            final start = _parse(s['time_start']) ?? _parse(s['start']) ?? _parse(s['date']) ?? e.startTime;
+            final end = _parse(s['time_end']) ?? _parse(s['end']) ?? (start.add(const Duration(hours: 1)));
+            final date = _parse(s['date']) ?? start;
+            final loc = _str(s['location']) ?? e.location;
+            final desc = _str(s['description']) ?? e.description;
+            items.add(EventDayDetail(
+              date: DateTime(date.year, date.month, date.day),
+              startTime: start,
+              endTime: end,
+              title: null,
+              location: (loc == null || loc.isEmpty) ? e.location : loc,
+              description: (desc == null || desc.isEmpty) ? e.description : desc,
+              notes: null,
+              mapUrl: null,
+              isFree: e.isFree,
+            ));
+          }
+          // Sort by startTime
+          items.sort((a, b) => a.startTime.compareTo(b.startTime));
+          dayDetails = items;
+        }
       } catch (_) {}
-      return _EventVM(e, joined: joined, capacity: capacity, dayDetails: const []);
+      return _EventVM(e, joined: joined, capacity: capacity, dayDetails: dayDetails);
     }).toList();
 
     final vms = await Future.wait(futures);
@@ -69,12 +109,50 @@ class _EventsPageState extends State<EventsPage> {
     setState(() {
       _future = _fetchEventsFiber();
     });
-    await _future;
+    await Future.wait([
+      _future,
+      _loadEventAbilities(), // recheck permissions on refresh
+    ]);
   }
 
   Future<void> _loadPendingRequests() async {
     // TODO: เปลี่ยนเป็นเรียก API จริง เช่น GET /requests?status=pending&countOnly=true
     setState(() => _pendingRequests = 1); // mock
+  }
+
+  Future<void> _loadEventAbilities() async {
+    try {
+      final db = DatabaseService();
+      final manageable = await db.getManageableOrgsFiber();
+      final managed = await db.getManagedEventsFiber();
+      if (!mounted) return;
+      bool canCreate = manageable.isNotEmpty;
+      bool canManage = managed.isNotEmpty;
+
+      // Fallback: if manageable is empty, check policies by memberships
+      if (!canCreate) {
+        try {
+          final mems = await db.getMyMembershipsFiber();
+          for (final m in mems) {
+            final org = (m['org_path'] ?? '').toString();
+            final key = (m['position_key'] ?? '').toString();
+            if (org.isEmpty || key.isEmpty) continue;
+            final policies = await db.getPoliciesFiber(orgPrefix: org, positionKey: key);
+            final hasCreate = policies.any((p) {
+              final enabled = (p['enabled']?.toString() != 'false');
+              final acts = (p['actions'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+              return enabled && (acts.contains('event:create') || acts.contains('organize:create'));
+            });
+            if (hasCreate) { canCreate = true; break; }
+          }
+        } catch (_) {}
+      }
+
+      setState(() { _canCreate = canCreate; _canManage = canManage; });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { _canCreate = false; _canManage = false; });
+    }
   }
 
   @override
@@ -154,6 +232,7 @@ class _EventsPageState extends State<EventsPage> {
     const ctlHeight = 42.0;
     const ctlRadius = 24.0;
 
+    final showFab = _canCreate || _canManage;
     return Scaffold(
       backgroundColor: headerG1,
 
@@ -384,14 +463,14 @@ class _EventsPageState extends State<EventsPage> {
         ),
       ),
       
-      // ===== FAB — มีปุ่มเดียว และปุ่มย่อยจะเด้งเมื่อกด + เท่านั้น =====
-      floatingActionButton: _FabMenu(
+      // ===== FAB — inline menu =====
+      floatingActionButton: showFab ? _FabMenu(
         onCreate: _goCreateEvent,
         onCheckIn: _goCheckIn,
         onOpenRequests: _goRequests,
         pendingCount: _pendingRequests,
         mainColor: AppColors.sage,
-      ),
+      ) : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
@@ -717,16 +796,16 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
         Padding(
           padding: const EdgeInsets.only(right: 16, bottom: 16),
           child: SizedBox(
-            width: 220,
-            height: 220,
+            width: 180,
+            height: 180,
             child: Stack(
               alignment: Alignment.bottomRight,
               children: [
-                // >> Requests (ซ้ายพอประมาณ: 200°) พร้อม badge
+                // >> Requests (ปรับให้เยื้องขึ้นซ้าย 225°)
                 AnimatedBuilder(
                   animation: _curve,
                   builder: (_, __) {
-                    final rad = 170 * 3.1415926535 / 180.0;
+                    final rad = 225 * 3.1415926535 / 180.0;
                     final offset = Offset.fromDirection(rad, 72 * _curve.value);
                     return Transform.translate(
                       offset: offset,
@@ -785,39 +864,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
                   },
                 ),
 
-                // >> Check-in (ประมาณ 230°)
-                AnimatedBuilder(
-                  animation: _curve,
-                  builder: (_, __) {
-                    final rad = 220 * 3.1415926535 / 180.0;
-                    final offset = Offset.fromDirection(rad, 72 * _curve.value);
-                    return Transform.translate(
-                      offset: offset,
-                      child: Opacity(
-                        opacity: _curve.value.clamp(0.0, 1.0),
-                        child: Material(
-                          color: widget.mainColor,
-                          elevation: 3,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            splashColor: Colors.transparent,
-                            highlightColor: Colors.transparent,
-                            onTap: () {
-                              _toggle();
-                              widget.onCheckIn();
-                            },
-                            child: const SizedBox(
-                              width: 50,
-                              height: 50,
-                              child: Icon(Icons.badge_outlined, size: 22, color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                // (Check-in button removed as requested)
 
                 // >> Create (ประมาณ 270° ตรงขึ้นบน)
                 AnimatedBuilder(

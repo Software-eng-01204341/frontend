@@ -707,6 +707,21 @@ class DatabaseService {
     return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  // GET /policies?org_prefix=&position_key=
+  Future<List<Map<String, dynamic>>> getPoliciesFiber({String? orgPrefix, String? positionKey}) async {
+    final qp = <String, String>{};
+    if (orgPrefix != null && orgPrefix.isNotEmpty) qp['org_prefix'] = orgPrefix;
+    if (positionKey != null && positionKey.isNotEmpty) qp['position_key'] = positionKey;
+    final uri = _buildUri('/policies', qp);
+    final res = await _get(uri);
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   // GET /org/units?start=&search=&limit=
   Future<List<Map<String, dynamic>>> getOrgUnitsSearchFiber({String? start, String? search, int? limit}) async {
     final qp = <String, String>{};

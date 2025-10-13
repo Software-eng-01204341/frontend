@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
 import '../../services/database_service.dart';
+import '../../services/auth_service.dart';
 
 /// ===== THEME =====
 const _bg = AppColors.bg;
@@ -325,6 +326,7 @@ class _QaPageState extends State<QaPage> {
       widget.dataSource ?? FakeQaDataSource(organizerName: widget.organizerName);
 
   List<QaQuestion> _all = const [];
+  bool _canAnswer = false; // only organizers of this event can answer
   bool _loading = true;
   _Filter _filter = _Filter.all;
 
@@ -332,6 +334,7 @@ class _QaPageState extends State<QaPage> {
   void initState() {
     super.initState();
     _load();
+    _evalOrganizerPermission();
   }
 
   @override
@@ -348,6 +351,28 @@ class _QaPageState extends State<QaPage> {
       _all = data;
       _loading = false;
     });
+  }
+
+  Future<void> _evalOrganizerPermission() async {
+    try {
+      // Only applicable when using backend data source (has eventId)
+      if (_ds is! EventQaApiDataSource) {
+        setState(() => _canAnswer = false);
+        return;
+      }
+      final eid = (_ds as EventQaApiDataSource).eventId;
+      await AuthService.I.init();
+      // Fetch my profile to get _id
+      final me = await DatabaseService().getMeFiber();
+      final myId = (me['_id'] ?? me['id'] ?? '').toString();
+      if (myId.isEmpty) { setState(() => _canAnswer = false); return; }
+      // Fetch organizers for this event
+      final orgs = await DatabaseService().getEventParticipantsFiber(eid, role: 'organizer');
+      final ok = orgs.any((m) => (m['user_id'] ?? '').toString() == myId);
+      setState(() => _canAnswer = ok);
+    } catch (_) {
+      if (mounted) setState(() => _canAnswer = false);
+    }
   }
 
   @override
@@ -395,6 +420,7 @@ class _QaPageState extends State<QaPage> {
                           itemBuilder: (_, i) => _QaCard(
                             q: items[i],
                             organizerName: widget.organizerName,
+                            canAnswer: _canAnswer,
                             onAddAnswer: (text) => _addAnswer(items[i].id, text),
                           ),
                         ),
@@ -633,10 +659,12 @@ class _QaPageState extends State<QaPage> {
 class _QaCard extends StatefulWidget {
   final QaQuestion q;
   final String organizerName;
+  final bool canAnswer;
   final ValueChanged<String> onAddAnswer;
   const _QaCard({
     required this.q,
     required this.organizerName,
+    required this.canAnswer,
     required this.onAddAnswer,
   });
 
@@ -709,7 +737,7 @@ class _QaCardState extends State<_QaCard> {
             ),
             if (_expanded && answers.isNotEmpty) const Divider(height: 1.0),
             if (_expanded) _answersList(answers),
-            if (_expanded) _answerComposer(),
+            if (_expanded && widget.canAnswer) _answerComposer(),
           ],
         ),
       ),

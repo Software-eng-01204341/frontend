@@ -419,26 +419,95 @@ class _CreateEventPageState extends State<CreateEventPage> {
       }
     }
 
-    final payload = {
-      'id': 'e${DateTime.now().millisecondsSinceEpoch}',
-      'name': _name.text.trim(),
-      'description': _description.text.trim(),
-      // categories removed
-      'allowedRoles': _selectedRoles.toList(), // NEW
-      'organizer': _organizer.text.trim(),
-      'maxRegistrants': _toInt(_capacity.text),
-      'thumbnailProvided': _coverBytes != null,
-      'days': _days.map((e) => e.toJson()).toList(),
-    };
+    () async {
+      // Build backend payload (dto.EventRequestDTO)
+      try {
+        final orgPath = _selectedOrganizerPath ?? '';
+        if (orgPath.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select Organizer org unit')));
+          return;
+        }
 
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Event JSON (Preview)'),
-        content: SingleChildScrollView(child: SelectableText(_prettyJson(payload))),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
-      ),
-    );
+        // Resolve node_id from manageable orgs list (backend now includes node_id)
+        String? nodeId;
+        for (final m in _manageableOrgs) {
+          if ((m['org_path'] ?? '') == orgPath) { nodeId = (m['node_id'] ?? m['id'] ?? m['_id'])?.toString(); break; }
+        }
+        if (nodeId == null || nodeId!.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Organizer node_id not found; reload Manageable Orgs')));
+          return;
+        }
+
+        // Pick a role (position_key) from my memberships matching orgPath
+        final myMems = await DatabaseService().getMyMembershipsFiber();
+        String? posKey;
+        for (final m in myMems) {
+          if ((m['org_path'] ?? '') == orgPath && (m['position_key'] ?? '').toString().isNotEmpty) {
+            posKey = m['position_key'].toString();
+            break;
+          }
+        }
+        posKey ??= (myMems.isNotEmpty ? (myMems.first['position_key']?.toString()) : null);
+        if (posKey == null || posKey!.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No eligible role found to post as organizer')));
+          return;
+        }
+
+        // Visibility mapping
+        Map<String, dynamic> visibility;
+        if (_selectedAudience.isEmpty) {
+          visibility = {'access': 'public'};
+        } else {
+          visibility = {
+            'access': 'org',
+            'audience': _selectedAudience.map((p) => {'org_path': p, 'scope': 'exact'}).toList(),
+          };
+        }
+
+        // Schedules mapping
+        final schedules = _days.map((d) {
+          final dateOnly = DateTime(d.date.year, d.date.month, d.date.day).toUtc();
+          final tStart = DateTime(d.date.year, d.date.month, d.date.day, d.start.hour, d.start.minute).toUtc();
+          final tEnd   = DateTime(d.date.year, d.date.month, d.date.day, d.end.hour, d.end.minute).toUtc();
+          return {
+            'date': dateOnly.toIso8601String(),
+            'time_start': tStart.toIso8601String(),
+            'time_end': tEnd.toIso8601String(),
+            'location': d.location,
+            'description': d.note,
+          };
+        }).toList();
+
+        final payload = {
+          'node_id': nodeId,
+          'topic': _name.text.trim(),
+          'description': _description.text.trim(),
+          'max_participation': _toInt(_capacity.text),
+          'posted_as': { 'org_path': orgPath, 'position_key': posKey },
+          'visibility': visibility,
+          'org_of_content': orgPath,
+          'status': 'active',
+          'have_form': false,
+          'schedules': schedules,
+        };
+
+        final res = await DatabaseService().createEventFiber(payload);
+        if (mounted) {
+          await showDialog(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: const Text('Event created'),
+              content: Text('ID: ${(res['event']?['id'] ?? res['event']?['_id'] ?? res['id'] ?? '')}'),
+              actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+            ),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Create failed: $e')));
+      }
+    }();
   }
 
   // ---- UI ----
