@@ -8,6 +8,8 @@ import '../models/post.dart';
 import 'profile/profile_page.dart';
 import 'post_detail.dart';
 import '../services/database_service.dart';
+import '../models/event.dart';
+import 'event/event_details_page.dart';
 import 'explore/hashtag_feed_page.dart';
 
 import '../components/filter_pill.dart';
@@ -31,6 +33,13 @@ class _HomePageState extends State<HomePage> {
 
   List<Post> _posts = [];
 
+  // Incoming events slider data
+  bool _loadingEvents = true;
+  List<AppEvent> _events = [];
+
+  // Greeting
+  String? _firstName;
+
   // Filters (structure preserved)
   String _query = '';
   final Set<String> _chipIds = <String>{};
@@ -38,6 +47,9 @@ class _HomePageState extends State<HomePage> {
   String? _roleId = 'any';
 
   final _scroll = ScrollController();
+  // Page indicator for events slider
+  late final PageController _evCtrl = PageController(viewportFraction: 0.86);
+  int _evIndex = 0;
 
   // Like/Comment state (optimistic)
   final Set<String> _likedIds = {};
@@ -54,6 +66,8 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _loadFirstPage();
+    _loadIncomingEvents();
+    _loadMyName();
     _scroll.addListener(_maybeLoadMore);
   }
 
@@ -61,6 +75,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _scroll.removeListener(_maybeLoadMore);
     _scroll.dispose();
+    _evCtrl.dispose();
     super.dispose();
   }
 
@@ -116,7 +131,46 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _onRefresh() => _loadFirstPage();
+  Future<void> _onRefresh() async {
+    await Future.wait([
+      _loadFirstPage(),
+      _loadIncomingEvents(),
+    ]);
+  }
+
+  Future<void> _loadIncomingEvents() async {
+    try {
+      final list = await _db.getEventsFiberList();
+      // Keep upcoming (today forward), sort by start time, take up to 10
+      final now = DateTime.now();
+      final upcoming = list
+          .where((e) => e.startTime.isAfter(now.subtract(const Duration(days: 1))))
+          .toList()
+        ..sort((a, b) => a.startTime.compareTo(b.startTime));
+      setState(() {
+        _events = upcoming.take(10).toList();
+        _loadingEvents = false;
+      });
+    } catch (_) {
+      setState(() {
+        _events = const <AppEvent>[];
+        _loadingEvents = false;
+      });
+    }
+  }
+
+  Future<void> _loadMyName() async {
+    try {
+      final me = await _db.getMeFiber();
+      final f = (me['firstname'] ?? me['firstName'] ?? '').toString().trim();
+      final l = (me['lastname'] ?? me['lastName'] ?? '').toString().trim();
+      final full = [f, l].where((s) => s.isNotEmpty).join(' ').trim();
+      if (!mounted) return;
+      if (full.isNotEmpty) setState(() => _firstName = full);
+    } catch (_) {
+      // ignore
+    }
+  }
 
   void _maybeLoadMore() {
     if (!_scroll.hasClients) return;
@@ -247,12 +301,203 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // ---------- Incoming events slider ----------
+  Widget _incomingEventsSection(BuildContext context) {
+    if (_loadingEvents) {
+      return SizedBox(
+        height: 140,
+        child: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          scrollDirection: Axis.horizontal,
+          itemBuilder: (_, __) => _eventSkeletonCard(),
+          separatorBuilder: (_, __) => const SizedBox(width: 12),
+          itemCount: 3,
+        ),
+      );
+    }
+    if (_events.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 140,
+          child: PageView.builder(
+            controller: _evCtrl,
+            onPageChanged: (i) => setState(() => _evIndex = i),
+            itemCount: _events.length,
+            itemBuilder: (context, i) {
+              final w = MediaQuery.of(context).size.width;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+                child: _eventCard(context, _events[i], width: w * 0.86),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(_events.length, (i) {
+            final active = i == _evIndex;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: active ? 12 : 7,
+              height: 7,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                color: active ? Colors.black45 : Colors.black26,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _eventSkeletonCard() {
+    return Container(
+      width: 280,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.black12),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 120,
+            height: 100,
+            margin: const EdgeInsets.all(6),
+            decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(12)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(height: 14, width: 140, decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(6))),
+                  const SizedBox(height: 6),
+                  Container(height: 10, width: 90, decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(6))),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _eventCard(BuildContext context, AppEvent e, {double? width}) {
+    final img = (e.imageUrl ?? '').trim();
+    final date = _formatEventDate(e.startTime, e.endTime);
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => EventDetailPage.fromListItem(event: e),
+          ),
+        );
+      },
+      child: Container(
+        width: width ?? 280,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.black12),
+        ),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 120,
+                  height: 100,
+                  child: img.isEmpty
+                      ? Image.asset('assets/images/event_image.png', fit: BoxFit.cover)
+                      : Image.network(img, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Image.asset('assets/images/event_image.png', fit: BoxFit.cover)),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      e.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.event, size: 14, color: Colors.black54),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            date,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if ((e.location ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(Icons.place_outlined, size: 14, color: Colors.black54),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              e.location!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12, color: Colors.black54),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatEventDate(DateTime start, DateTime? end) {
+    final d = '${start.day.toString().padLeft(2, '0')}/${start.month.toString().padLeft(2, '0')}/${start.year}';
+    if (end == null) return d;
+    final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
+    if (sameDay) return d;
+    final d2 = '${end.day.toString().padLeft(2, '0')}/${end.month.toString().padLeft(2, '0')}/${end.year}';
+    return '$d - $d2';
+  }
+
   @override
   Widget build(BuildContext context) {
     final header = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         HeaderSection(
+          greenBackground: true,
+          greetingName: _firstName,
           onAvatarTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const ProfilePage()),
@@ -264,31 +509,43 @@ class _HomePageState extends State<HomePage> {
             );
           },
         ),
+        const SizedBox(height: 12), // extra space below header
+        // Incoming events slider under the header
+        _incomingEventsSection(context),
+        // Filter row moved below incoming events, smaller card
         Material(
           color: Theme.of(context).scaffoldBackgroundColor,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                const Row(
+                  children: [
+                    Icon(Icons.dynamic_feed_rounded, size: 18, color: Colors.black87),
+                    SizedBox(width: 6),
+                    Text('Your Feed', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ],
+                ),
                 FilterPill(
                   label: 'filter',
                   leading: Icons.filter_list,
                   selected: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   onTap: () async {
                     final result = await showModalBottomSheet<FilterSheetResult>(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => FilterBottomSheet(
-                    loadFilters: mockLoadFilters, // keep structure; no-op
-                    initial: const FilterSheetResult(
-                      facultyIds: <String>{}, 
-                      clubIds: <String>{}, 
-                      categoryIds: <String>{},
-                    ),
-                  ),
-                );
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => FilterBottomSheet(
+                        loadFilters: mockLoadFilters, // keep structure; no-op
+                        initial: const FilterSheetResult(
+                          facultyIds: <String>{}, 
+                          clubIds: <String>{}, 
+                          categoryIds: <String>{},
+                        ),
+                      ),
+                    );
 
                     if (result != null) {
                       // Keep state structure; apply to API later

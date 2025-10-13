@@ -510,6 +510,8 @@ class DatabaseService {
     }
 
     String? _str(dynamic v) => v == null ? null : v.toString();
+    bool _looksImage(String url) =>
+        RegExp(r"\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?", caseSensitive: false).hasMatch(url);
 
     final items = <AppEvent>[];
     for (final e in data) {
@@ -532,16 +534,33 @@ class DatabaseService {
       final postedAs = (ev['posted_as'] as Map?)?.cast<String, dynamic>();
       final postedLabel = (postedAs?['label'] ?? postedAs?['tag'] ?? postedAs?['position_key'])?.toString();
 
+      // Try to derive imageUrl from common fields or media array
+      String? imageUrl;
+      final cand = ev['imageUrl'] ?? ev['image_url'] ?? ev['image'] ?? ev['cover'] ?? ev['banner'] ?? ev['poster'];
+      if (cand != null && cand.toString().trim().isNotEmpty) {
+        imageUrl = cand.toString().trim();
+      } else {
+        final media = ev['media'];
+        if (media is List && media.isNotEmpty) {
+          for (final m in media) {
+            if (m == null) continue;
+            final s = m.toString().trim();
+            if (s.isEmpty) continue;
+            if (_looksImage(s)) { imageUrl = s; break; }
+          }
+        }
+      }
+
       items.add(AppEvent(
         id: _str(ev['id']) ?? _str(ev['_id']) ?? '',
-        title: _str(ev['topic']) ?? '(untitled)',
+        title: _str(ev['topic']) ?? _str(ev['title']) ?? '(untitled)',
         description: _str(ev['description']),
         category: null,
         role: postedLabel, // show organizer role/tag on card chips
         location: loc,
         startTime: start,
         endTime: end,
-        imageUrl: null,
+        imageUrl: imageUrl,
         organizer: _str(ev['org_of_content']),
         isFree: null,
         likeCount: null,
