@@ -110,7 +110,7 @@ class _ManageParticipantsPageState extends State<ManageParticipantsPage> {
                               borderColor: const Color(0xFF7FAA3B),
                               onTap: id.isEmpty ? null : () {
                                 Navigator.of(context).push(
-                                  MaterialPageRoute(builder: (_) => ParticipantsPage(eventId: id)),
+                                  MaterialPageRoute(builder: (_) => RegisterEventPage(eventId: id)),
                                 );
                               },
                             ),
