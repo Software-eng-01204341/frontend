@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../../components/header_section_explore.dart';
 import 'hashtag_feed_page.dart';
-import '../searching_page.dart'; 
 import '../profile/profile_page.dart';
 import '../../services/database_service.dart';
 import '../../models/trend.dart' as tr;
+import 'search_feed_page.dart';
 
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
@@ -57,12 +57,14 @@ class _ExplorePageState extends State<ExplorePage> {
         category: _category,
         limit: 20,
       );
+      if (!mounted) return;
       setState(() {
         _items = res.items;
         _nextCursor = res.nextCursor;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -80,12 +82,14 @@ class _ExplorePageState extends State<ExplorePage> {
         cursor: _nextCursor,
         limit: 20,
       );
+      if (!mounted) return;
       setState(() {
         _items.addAll(res.items);
         _nextCursor = res.nextCursor;
         _fetchingMore = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() => _fetchingMore = false);
     }
   }
@@ -106,12 +110,19 @@ class _ExplorePageState extends State<ExplorePage> {
           MaterialPageRoute(builder: (_) => const ProfilePage()),
         );
       },
-      searchEditable: false, // โหมด Explore: กดแล้วพาไป SearchingPage
+      searchEditable: false,
       onSearchTap: () {
         Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const SearchingPage()), 
+          MaterialPageRoute(
+            builder: (_) => SearchFeedPage(
+              key: UniqueKey(),      // <- บังคับ instance ใหม่
+              initialQuery: '',      // พรีฟิลได้ตามต้องการ
+            ),
+            fullscreenDialog: true,   // (ทางเลือก) ให้ฟีล modal
+          ),
         );
       },
+
     );
 
     return Scaffold(

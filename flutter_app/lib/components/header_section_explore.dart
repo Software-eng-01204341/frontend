@@ -6,7 +6,7 @@ class HeaderSectionExplore extends StatelessWidget {
   final VoidCallback? onAvatarTap;
 
   // โหมดทำงานของ search
-  final bool searchEditable;                 // true = เปิดคีย์บอร์ด, false = readOnly
+  final bool searchEditable;                 // true = เปิดคีย์บอร์ด, false = readOnly+tap
   final VoidCallback? onSearchTap;           // แตะ search ในโหมด readOnly
   final TextEditingController? controller;   // ใช้ตอนโหมด editable
   final ValueChanged<String>? onSubmitted;   // กดค้นหาบนคีย์บอร์ด
@@ -45,12 +45,38 @@ class HeaderSectionExplore extends StatelessWidget {
             // Search
             Expanded(
               child: SizedBox(
-                height: 36, // สูงพอดี ไม่เท่า avatar
-                child: SearchBarField(
-                  controller: controller,
-                  hintText: 'Search',
-                  onSubmitted: onSubmitted,                   // โหมด Search → submit แล้วค้นหา
-                ),
+                height: 36,
+                // โหมด editable: ใช้ SearchBarField ตรงๆ
+                // โหมด readOnly: ซ้อน InkWell โปร่งใสทับ เพื่อ intercept tap -> onSearchTap
+                child: searchEditable
+                    ? SearchBarField(
+                        controller: controller,
+                        hintText: 'Search',
+                        onSubmitted: onSubmitted,
+                      )
+                    : Stack(
+                        children: [
+                          // แสดงหน้าตา search เดิม แต่ไม่รับอินพุต
+                          IgnorePointer(
+                            ignoring: true,
+                            child: SearchBarField(
+                              controller: TextEditingController(),
+                              hintText: 'Search',
+                              onSubmitted: (_) {},
+                            ),
+                          ),
+                          // ชั้นโปร่งใส รับ tap แล้วเรียก onSearchTap
+                          Positioned.fill(
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: onSearchTap,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ),
 
