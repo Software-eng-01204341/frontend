@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:image_picker/image_picker.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 
@@ -106,7 +109,17 @@ class _MakePostPageState extends State<MakePostPage> {
   List<Map<String, dynamic>> _orgNodesFlat = const [];
 
   // เก็บสถานะหมวดหมู่ที่เลือก (สำหรับซิงค์กับ notifier)
+  // Selected category IDs
   final Set<String> _selectedCategories = {};
+  // Categories fetched from API: [{ id, name, short }]
+  List<Map<String, dynamic>> _categoriesApi = const [];
+  // id -> display name
+  final Map<String, String> _catNameById = {};
+
+  // Image picker state
+  final ImagePicker _imagePicker = ImagePicker();
+  XFile? _pickedImage;
+  Uint8List? _pickedImageBytes;
 
   @override
   void initState() {
@@ -116,11 +129,84 @@ class _MakePostPageState extends State<MakePostPage> {
       if (mounted) _rolesNotifier.value = List<String>.from(list);
     });
     if (_selectedCategories.isNotEmpty) {
-      _categoriesNotifier.value = _selectedCategories.toList();
+      _categoriesNotifier.value = _selectedCategories.map((id) => _catNameById[id] ?? id).toList();
     }
 
     _loadPostedAs();
     _loadOrgNodes();
+    _loadCategories();
+  }
+
+  Future<void> _onPickImage() async {
+    try {
+      final x = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        imageQuality: 85,
+      );
+      if (x != null) {
+        final bytes = await x.readAsBytes();
+        setState(() {
+          _pickedImage = x;
+          _pickedImageBytes = bytes;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('เลือกรูปไม่สำเร็จ: $e')),
+      );
+    }
+  }
+
+  void _removePickedImage() {
+    setState(() {
+      _pickedImage = null;
+      _pickedImageBytes = null;
+    });
+  }
+
+  Widget _buildImagePickerRow() {
+    if (_pickedImage == null) {
+      return Row(
+        children: [
+          _addCircle(onTap: _onPickImage),
+          const SizedBox(width: 10),
+          const Text('Add a picture',
+              style: TextStyle(fontSize: 14, color: Color(0xFF111827), fontWeight: FontWeight.w600)),
+        ],
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        children: [
+          // Preview selected image
+          AspectRatio(
+            aspectRatio: 4 / 3,
+            child: _pickedImageBytes != null
+                ? Image.memory(_pickedImageBytes!, fit: BoxFit.cover)
+                : const SizedBox.shrink(),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: GestureDetector(
+              onTap: _removePickedImage,
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.4),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 18, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadPostedAs() async {
@@ -133,10 +219,13 @@ class _MakePostPageState extends State<MakePostPage> {
           _myMemberships = mems;
           if (mems.isNotEmpty) {
             final m0 = mems.first;
+            final computedLabel = ((m0['label'] ?? '').toString().isNotEmpty)
+                ? (m0['label'] as String)
+                : '${m0['position_key'] ?? ''} • ${(m0['org_path'] ?? '').toString()}';
             _postedAs = {
               'org_path': (m0['org_path'] ?? '').toString(),
               'position_key': (m0['position_key'] ?? '').toString(),
-              'label': '${m0['position_key'] ?? ''} • ${(m0['org_path'] ?? '').toString()}'
+              'label': computedLabel,
             };
             if (_visibilityAccess == 'private' && _visibilityAudience.isEmpty) {
               _visibilityAudience.add(_postedAs!['org_path'] ?? '/');
@@ -174,6 +263,33 @@ class _MakePostPageState extends State<MakePostPage> {
       if (mounted) setState(() => _orgNodesFlat = flat);
     } catch (_) {
       // ignore
+    }
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final db = DatabaseService();
+      final list = await db.getCategoriesFiber();
+      final map = <String, String>{};
+      for (final m in list) {
+        final id = (m['id'] ?? '').toString();
+        final name = (m['name'] ?? m['short'] ?? '').toString();
+        if (id.isEmpty) continue;
+        map[id] = name.isNotEmpty ? name : id;
+      }
+      if (!mounted) return;
+      setState(() {
+        _categoriesApi = list;
+        _catNameById
+          ..clear()
+          ..addAll(map);
+        // Refresh selected label list if had selections
+        if (_selectedCategories.isNotEmpty) {
+          _categoriesNotifier.value = _selectedCategories.map((id) => _catNameById[id] ?? id).toList();
+        }
+      });
+    } catch (e) {
+      // silently ignore; UI will still work without categories
     }
   }
 
@@ -414,8 +530,13 @@ class _MakePostPageState extends State<MakePostPage> {
 
   // --- Category Picker ---
   Future<void> _openCategoryPicker() async {
-    final all = await ProfileApi.fetchAvailableCategories();
-    final Set<String> selected = <String>{..._categoriesNotifier.value};
+    // Ensure categories loaded
+    if (_categoriesApi.isEmpty) {
+      await _loadCategories();
+    }
+    final all = _categoriesApi; // list of maps {id,name,short}
+    // Work on a copy of selected IDs
+    final Set<String> selected = <String>{..._selectedCategories};
 
     final TextEditingController _catSearchCtrl = TextEditingController();
     String _catQuery = '';
@@ -451,11 +572,10 @@ class _MakePostPageState extends State<MakePostPage> {
                 builder: (ctx, setSB) {
                   final filtered = _catQuery.isEmpty
                       ? all
-                      : all
-                          .where((c) => c
-                              .toLowerCase()
-                              .contains(_catQuery.toLowerCase()))
-                          .toList();
+                      : all.where((m) {
+                          final name = (m['name'] ?? m['short'] ?? '').toString();
+                          return name.toLowerCase().contains(_catQuery.toLowerCase());
+                        }).toList();
 
                   return Column(
                     mainAxisSize: MainAxisSize.min,
@@ -520,20 +640,18 @@ class _MakePostPageState extends State<MakePostPage> {
                         Wrap(
                           spacing: 10,
                           runSpacing: 10,
-                          children: selected
-                              .map<Widget>((c) => _pillChip(
-                                    text: c,
-                                    onRemove: () {
-                                      setSB(() => selected.remove(c));
-                                      _categoriesNotifier.value =
-                                          selected.toList();
-                                      setState(() {
-                                        _selectedCategories
-                                          ..clear()
-                                          ..addAll(selected);
-                                      });
-                                    },
-                                  ))
+                          children: selected.map<Widget>((id) => _pillChip(
+                                text: _catNameById[id] ?? id,
+                                onRemove: () {
+                                  setSB(() => selected.remove(id));
+                                  _categoriesNotifier.value = selected.map((e) => _catNameById[e] ?? e).toList();
+                                  setState(() {
+                                    _selectedCategories
+                                      ..clear()
+                                      ..addAll(selected);
+                                  });
+                                },
+                              ))
                               .toList(),
                         ),
                         const SizedBox(height: 10),
@@ -547,18 +665,20 @@ class _MakePostPageState extends State<MakePostPage> {
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 8),
                           itemBuilder: (ctx, i) {
-                            final c = filtered[i];
-                            final isOn = selected.contains(c);
+                            final m = filtered[i];
+                            final id = (m['id'] ?? '').toString();
+                            final name = (m['name'] ?? m['short'] ?? id).toString();
+                            final isOn = selected.contains(id);
                             return InkWell(
                               onTap: () async {
                                 setSB(() {
                                   if (isOn) {
-                                    selected.remove(c);
+                                    selected.remove(id);
                                   } else {
-                                    selected.add(c);
+                                    selected.add(id);
                                   }
                                 });
-                                _categoriesNotifier.value = selected.toList();
+                                _categoriesNotifier.value = selected.map((e) => _catNameById[e] ?? e).toList();
                                 setState(() {
                                   _selectedCategories
                                     ..clear()
@@ -596,7 +716,7 @@ class _MakePostPageState extends State<MakePostPage> {
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
-                                      child: Text(c,
+                                      child: Text(name,
                                           style: const TextStyle(
                                               fontSize: 16,
                                               fontWeight: FontWeight.w600)),
@@ -681,6 +801,10 @@ class _MakePostPageState extends State<MakePostPage> {
         visibility: visibility,
         orgOfContent: _postedAs!['org_path'],
         status: null,
+        imagePath: kIsWeb ? null : _pickedImage?.path,
+        imageBytes: _pickedImageBytes,
+        imageFilename: _pickedImage?.name,
+        categoryIds: _selectedCategories.isEmpty ? null : _selectedCategories.toList(),
       );
 
       if (!mounted) return;
@@ -695,6 +819,7 @@ class _MakePostPageState extends State<MakePostPage> {
         _visibilityAudience.clear();
         _selectedCategories.clear();
         _categoriesNotifier.value = <String>[];
+        _pickedImage = null;
       });
       Navigator.maybePop(context);
     } catch (e) {
@@ -794,7 +919,9 @@ class _MakePostPageState extends State<MakePostPage> {
                       child: Text(
                         _postedAs == null
                             ? 'เลือกบทบาท (Posted as)'
-                            : '${_postedAs!['position_key']} • ${_postedAs!['org_path']}',
+                            : (((_postedAs!['label'] ?? '').toString().isNotEmpty)
+                                ? _postedAs!['label'] as String
+                                : '${_postedAs!['position_key']} • ${_postedAs!['org_path']}'),
                         style: const TextStyle(fontSize: 14, color: Color(0xFF111827), fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -841,6 +968,13 @@ class _MakePostPageState extends State<MakePostPage> {
                 ),
               ),
 
+              const SizedBox(height: 16),
+
+              // Picture picker + preview
+              const _SectionHeader(text: 'Picture'),
+              const SizedBox(height: 10),
+              _buildImagePickerRow(),
+
               const SizedBox(height: 28),
 
               // Category section
@@ -859,10 +993,17 @@ class _MakePostPageState extends State<MakePostPage> {
                             onRemove: () {
                               final next = List<String>.from(cats)..remove(c);
                               _categoriesNotifier.value = next;
+                              // Map names back to IDs
+                              final Set<String> ids = {};
+                              for (final name in next) {
+                                String? idMatch;
+                                _catNameById.forEach((id, nm) { if (nm == name) idMatch = idMatch ?? id; });
+                                ids.add(idMatch ?? name);
+                              }
                               setState(() {
                                 _selectedCategories
                                   ..clear()
-                                  ..addAll(next);
+                                  ..addAll(ids);
                               });
                             },
                           )),
@@ -951,7 +1092,8 @@ class _MakePostPageState extends State<MakePostPage> {
                         filtered = _myMemberships.where((m) {
                           final a = (m['org_path'] ?? '').toString().toLowerCase();
                           final b = (m['position_key'] ?? '').toString().toLowerCase();
-                          return a.contains(q) || b.contains(q);
+                          final lbl = (m['label'] ?? '').toString().toLowerCase();
+                          return a.contains(q) || b.contains(q) || lbl.contains(q);
                         }).toList();
                       });
                     },
@@ -975,13 +1117,19 @@ class _MakePostPageState extends State<MakePostPage> {
                         final m = filtered[i];
                         final id = '${m['org_path']}::${m['position_key']}';
                         final on = id == selectedId;
+                        final label = ((m['label'] ?? '').toString().isNotEmpty)
+                            ? m['label'].toString()
+                            : '${m['position_key'] ?? ''} • ${(m['org_path'] ?? '').toString()}';
+                        final sub = ((m['org_short'] ?? '').toString().isNotEmpty)
+                            ? m['org_short'].toString()
+                            : (m['org_path'] ?? '').toString();
                         return InkWell(
                           onTap: () {
                             setState(() {
                               _postedAs = {
                                 'org_path': (m['org_path'] ?? '').toString(),
                                 'position_key': (m['position_key'] ?? '').toString(),
-                                'label': '${m['position_key'] ?? ''} • ${(m['org_path'] ?? '').toString()}',
+                                'label': label,
                               };
                             });
                             Navigator.pop(ctx);
@@ -1002,9 +1150,9 @@ class _MakePostPageState extends State<MakePostPage> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text((m['position_key'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                                      Text((m['org_path'] ?? '').toString(), style: const TextStyle(color: Color(0xFF6B7280))),
-                                    ],
+                                      Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      Text(sub, style: const TextStyle(color: Color(0xFF6B7280))),
+                                      ],
                                   ),
                                 ),
                               ],

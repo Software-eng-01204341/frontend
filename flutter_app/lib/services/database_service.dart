@@ -1,6 +1,7 @@
 // lib/services/database_service.dart
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'auth_service.dart';
 import '../shared/paging.dart';
@@ -412,13 +413,35 @@ class DatabaseService {
     final mems = (prof['memberships'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
     // Normalize to { org_path, position_key, active }
     return mems.map((m) {
-      final orgPath = (m['org_unit']?['org_path'] ?? m['org']?['org_path'] ?? m['org_path'])?.toString();
-      final posKey  = (m['position']?['key'] ?? m['position_key'])?.toString();
+      final org = (m['org_unit'] ?? m['org']) as Map<String, dynamic>?;
+      final pos = (m['position'] as Map?)?.cast<String, dynamic>();
+      final orgPath = (org?['org_path'] ?? m['org_path'])?.toString();
+      String orgShort = (org?['shortname'] ?? org?['short_name'] ?? '')?.toString() ?? '';
+      final posKey  = (pos?['key'] ?? m['position_key'])?.toString();
+      final posDisplay = (() {
+        final disp = (pos?['display'] as Map?)?.cast<String, dynamic>();
+        if (disp != null) {
+          final th = disp['th']?.toString();
+          final en = disp['en']?.toString();
+          if (th != null && th.trim().isNotEmpty) return th.trim();
+          if (en != null && en.trim().isNotEmpty) return en.trim();
+        }
+        return posKey?.toString();
+      })();
+      if (orgShort.isEmpty && orgPath != null && orgPath.isNotEmpty) {
+        final parts = orgPath.split('/')..removeWhere((e) => e.isEmpty);
+        if (parts.isNotEmpty) orgShort = parts.last.toUpperCase();
+      }
       final id = '${orgPath ?? ''}::${posKey ?? ''}';
+      final label = (posDisplay != null && posDisplay.isNotEmpty && orgShort.isNotEmpty)
+          ? '${posDisplay} • ${orgShort}'
+          : (posDisplay ?? posKey ?? '');
       return {
         '_id': id,
         'org_path': orgPath ?? '',
+        'org_short': orgShort,
         'position_key': posKey ?? '',
+        'label': label.isNotEmpty ? label : '${posKey ?? ''} • ${orgPath ?? ''}',
         'active': true,
       };
     }).toList();
@@ -441,6 +464,34 @@ class DatabaseService {
     return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  // ---------- Categories ----------
+  // GET /categories -> [ { _id, category_name, short_name } ]
+  Future<List<Map<String, dynamic>>> getCategoriesFiber() async {
+    final uri = _buildUri('/categories', const {});
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+    final data = jsonDecode(res.body);
+    if (data is! List) return const <Map<String, dynamic>>[];
+    // Normalize ids to string and expose name/short
+    return data.map<Map<String, dynamic>>((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      String idStr;
+      final id = m['_id'];
+      if (id is Map && id['\$oid'] != null) {
+        idStr = id['\$oid'].toString();
+      } else {
+        idStr = id?.toString() ?? '';
+      }
+      return {
+        'id': idStr,
+        'name': (m['category_name'] ?? m['name'] ?? '').toString(),
+        'short': (m['short_name'] ?? m['short'] ?? '').toString(),
+      };
+    }).toList();
+  }
+
   // ---------- Posts (Fiber) ----------
   // POST /posts (CreatePostDTO)
   Future<Map<String, dynamic>> createPostFiber({
@@ -452,24 +503,84 @@ class DatabaseService {
     Map<String, dynamic>? visibility, // { access, audience? }
     String? orgOfContent,
     String? status,
+    String? imagePath, // optional local path to image file to upload
+    Uint8List? imageBytes, // optional raw bytes (useful for web)
+    String? imageFilename, // optional filename hint when using bytes
+    List<String>? categoryIds, // optional category ObjectID strings
   }) async {
     final uri = _buildUri('/posts', {});
-    final body = <String, dynamic>{
-      'postText': message,
-      if (postedAs != null) 'postAs': {
-        'org_path': postedAs['org_path'],
-        'position_key': postedAs['position_key'],
-        if (postedAs['label'] != null) 'label': postedAs['label'],
-      },
-      'visibility': {
-        'access': (visibility?['access'] ?? 'public'),
-        if (visibility?['audience'] != null) 'audience': visibility!['audience'],
-      },
-      if (orgOfContent != null && orgOfContent.isNotEmpty) 'org_of_content': orgOfContent,
-    };
-    final res = await _client
-        .post(uri, headers: _headers(const {'Content-Type': 'application/json', 'Accept': 'application/json'}), body: jsonEncode(body))
-        .timeout(const Duration(seconds: 12));
+
+    // Always prefer multipart form to satisfy backend's FormValue requirements
+    // for postAs.org_path and postAs.position_key. Attach image if provided.
+    final req = http.MultipartRequest('POST', uri);
+    // Do not set Content-Type manually; MultipartRequest handles boundary.
+    req.headers.addAll(_headers(const {'Accept': 'application/json'}));
+
+    // Required content
+    req.fields['postText'] = message;
+
+    // Posted-as (required by backend via FormValue)
+    if (postedAs != null) {
+      final orgPath = (postedAs['org_path'] ?? '').toString();
+      final posKey = (postedAs['position_key'] ?? '').toString();
+      if (orgPath.isNotEmpty) req.fields['postAs.org_path'] = orgPath;
+      if (posKey.isNotEmpty) req.fields['postAs.position_key'] = posKey;
+      if ((postedAs['label'] ?? '').toString().isNotEmpty) {
+        req.fields['postAs.label'] = postedAs['label'].toString();
+      }
+    }
+
+    // Visibility (fallback to public)
+    final access = (visibility?['access'] ?? 'public').toString();
+    req.fields['visibility.access'] = access;
+    final aud = visibility?['audience'];
+    if (aud is List) {
+      // Try common patterns for decoding slices from form data.
+      // 1) Comma-separated single field
+      if (aud.isNotEmpty) {
+        req.fields['visibility.audience'] = aud.map((e) => e.toString()).join(',');
+      }
+      // 2) Also send indexed fields (some decoders support this)
+      for (var i = 0; i < aud.length; i++) {
+        final v = aud[i];
+        if (v == null) continue;
+        req.fields['visibility.audience[$i]'] = v.toString();
+      }
+    }
+
+    if (orgOfContent != null && orgOfContent.isNotEmpty) {
+      req.fields['org_of_content'] = orgOfContent;
+    }
+
+    // Categories (optional)
+    if (categoryIds != null && categoryIds.isNotEmpty) {
+      // Comma-separated & indexed to help backend parse either form
+      req.fields['categoryIds'] = categoryIds.join(',');
+      for (var i = 0; i < categoryIds.length; i++) {
+        final v = categoryIds[i];
+        if (v.isEmpty) continue;
+        req.fields['categoryIds[$i]'] = v;
+      }
+    }
+
+    // Optional image file (prefer bytes if provided to support web)
+    if (imageBytes != null && imageBytes.isNotEmpty) {
+      final fname = (imageFilename == null || imageFilename.isEmpty)
+          ? 'upload.jpg'
+          : imageFilename;
+      final file = http.MultipartFile.fromBytes('file', imageBytes, filename: fname);
+      req.files.add(file);
+    } else if (imagePath != null && imagePath.isNotEmpty) {
+      try {
+        final file = await http.MultipartFile.fromPath('file', imagePath);
+        req.files.add(file);
+      } catch (e) {
+        throw HttpException('Attach file failed: $e');
+      }
+    }
+
+    final streamed = await req.send().timeout(const Duration(seconds: 20));
+    final res = await http.Response.fromStream(streamed);
     if (res.statusCode != 201) {
       throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
     }
