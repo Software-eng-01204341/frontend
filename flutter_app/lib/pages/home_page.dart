@@ -1,3 +1,4 @@
+// lib/pages/home_page.dart
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
@@ -26,6 +27,9 @@ class _HomePageState extends State<HomePage> {
   // Service bound to configured base; DatabaseService appends /api
   late final DatabaseService _db = DatabaseService();
 
+  // ฟิลเตอร์ที่ใช้งานอยู่ (null = ไม่ได้ตั้งค่า)
+  FilterSheetResult? _activeFilter;
+
   // Paging state
   bool _loading = true;
   bool _fetchingMore = false;
@@ -40,7 +44,7 @@ class _HomePageState extends State<HomePage> {
   // Greeting
   String? _firstName;
 
-  // Filters (structure preserved)
+  // (ค่าที่เหลือเก็บไว้เพื่อความเข้ากันได้กับ UI เดิม)
   String _query = '';
   final Set<String> _chipIds = <String>{};
   String? _categoryId = 'all';
@@ -61,6 +65,15 @@ class _HomePageState extends State<HomePage> {
   int _commentCountOf(Post p) => _commentCounts[p.id] ?? p.comment;
 
   static const int _pageSize = 20;
+
+  bool get _hasAnyFilter {
+    final f = _activeFilter;
+    if (f == null) return false;
+    return f.categoryIds.isNotEmpty ||
+        f.facultyIds.isNotEmpty ||
+        f.clubIds.isNotEmpty ||
+        f.departmentIds.isNotEmpty;
+  }
 
   @override
   void initState() {
@@ -84,7 +97,17 @@ class _HomePageState extends State<HomePage> {
     setState(() => _loading = true);
 
     try {
-      final page = await _db.getPosts(limit: _pageSize);
+      final page = _hasAnyFilter
+          // มีฟิลเตอร์ → ยิง /posts/feed
+          ? await _db.getFeed(
+              limit: _pageSize,
+              categories: _activeFilter?.categoryIds.toList(),
+              roles: _activeFilter?.rolesIds.toList(),
+              sort: 'time',
+            )
+          // ไม่มีฟิลเตอร์ → /posts ปกติ
+          : await _db.getPosts(limit: _pageSize);
+
       setState(() {
         _posts = page.items;
         _nextCursor = page.nextCursor;
@@ -107,12 +130,107 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // โหลดหน้าแรกด้วย "ฟิลเตอร์"
+  Future<void> _loadFirstPageFiltered(FilterSheetResult r) async {
+    setState(() {
+      _loading = true;
+      _activeFilter = r;
+      _posts = const <Post>[];
+      _nextCursor = null;
+    });
+
+    try {
+      // เรียก backend แบบฟิลเตอร์ผ่าน /posts/feed
+      final page = await _db.getFeed(
+        limit: _pageSize,
+        categories: r.categoryIds.toList(),
+        roles: r.rolesIds.toList(),
+        sort: 'time',
+      );
+
+      setState(() {
+        _posts = page.items;
+        _nextCursor = page.nextCursor;
+        _loading = false;
+
+        for (final p in _posts) {
+          _likeCounts[p.id] = p.likeCount;
+          _commentCounts[p.id] = p.comment;
+          if (p.isLiked) _likedIds.add(p.id);
+        }
+      });
+
+      _enrichUserNamesFor(_posts);
+    } catch (e) {
+      setState(() {
+        _posts = const <Post>[];
+        _nextCursor = null;
+        _loading = false;
+      });
+      _showSnack('Failed to load filtered posts');
+    }
+  }
+
+  // (ยังคงฟังก์ชันนี้ไว้เผื่อจำเป็นต้อง fallback client-side ในอนาคต)
+  List<Post> _filterPostsLocally(List<Post> input, FilterSheetResult r) {
+    final Set<String> wantedCats =
+        r.categoryIds.map((s) => s.trim().toLowerCase()).where((s) => s.isNotEmpty).toSet();
+
+    final Set<String> wantedRoles = r.rolesIds;
+
+    bool matchesCategory(Post p) {
+      if (wantedCats.isEmpty) return true;
+      final c = (p.category ?? '').trim().toLowerCase();
+      return c.isNotEmpty && wantedCats.contains(c);
+    }
+
+    bool matchesRoles(Post p) {
+      if (wantedRoles.isEmpty) return true;
+
+      final roles = <String>{
+        ...((p.authorRoles ?? const <dynamic>[]) as List).map((e) => '$e'),
+        ...((p.visibilityRoles ?? const <dynamic>[]) as List).map((e) => '$e'),
+      }.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+      bool roleHit(String want, String have) {
+        final w = want.trim();
+        final h = have.trim();
+        if (w.isEmpty || h.isEmpty) return false;
+
+        if (w.endsWith('/*')) {
+          final prefixWithSlash = w.substring(0, w.length - 1); // "/fac/bus/"
+          final exactFaculty = prefixWithSlash.substring(0, prefixWithSlash.length - 1); // "/fac/bus"
+          return h == exactFaculty || h.startsWith(prefixWithSlash);
+        }
+        return h == w; // department ต้องตรงเป๊ะ
+      }
+
+      for (final have in roles) {
+        for (final want in wantedRoles) {
+          if (roleHit(want, have)) return true;
+        }
+      }
+      return false;
+    }
+
+    return input.where((p) => matchesCategory(p) && matchesRoles(p)).toList();
+  }
+
   Future<void> _loadMore() async {
     if (_fetchingMore || _nextCursor == null) return;
     setState(() => _fetchingMore = true);
 
     try {
-      final page = await _db.getPosts(limit: _pageSize, cursor: _nextCursor);
+      final page = _hasAnyFilter
+          ? await _db.getFeed(
+              limit: _pageSize,
+              cursor: _nextCursor,
+              categories: _activeFilter?.categoryIds.toList(),
+              roles: _activeFilter?.rolesIds.toList(),
+              sort: 'time',
+            )
+          : await _db.getPosts(limit: _pageSize, cursor: _nextCursor);
+
       setState(() {
         _posts.addAll(page.items);
         _nextCursor = page.nextCursor;
@@ -132,10 +250,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _onRefresh() async {
-    await Future.wait([
-      _loadFirstPage(),
-      _loadIncomingEvents(),
-    ]);
+    // ถ้ามีฟิลเตอร์ → รีโหลดแบบฟิลเตอร์, ไม่งั้นโหลดปกติ
+    if (_activeFilter != null) {
+      await Future.wait([
+        _loadFirstPageFiltered(_activeFilter!),
+        _loadIncomingEvents(),
+      ]);
+    } else {
+      await Future.wait([
+        _loadFirstPage(),
+        _loadIncomingEvents(),
+      ]);
+    }
   }
 
   Future<void> _loadIncomingEvents() async {
@@ -530,7 +656,7 @@ class _HomePageState extends State<HomePage> {
                 FilterPill(
                   label: 'filter',
                   leading: Icons.filter_list,
-                  selected: false,
+                  selected: _activeFilter != null,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   onTap: () async {
                     final result = await showModalBottomSheet<FilterSheetResult>(
@@ -538,20 +664,20 @@ class _HomePageState extends State<HomePage> {
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
                       builder: (_) => FilterBottomSheet(
-                        loadFilters: mockLoadFilters, // keep structure; no-op
-                        initial: const FilterSheetResult(
-                          facultyIds: <String>{}, 
-                          clubIds: <String>{}, 
-                          categoryIds: <String>{},
-                        ),
+                        // ใช้ loader จาก filter_sheet.dart ที่เชื่อม DatabaseService
+                        loadFilters: () => loadFiltersWithDb(_db),
+                        initial: _activeFilter ?? const FilterSheetResult(),
                       ),
                     );
 
                     if (result != null) {
-                      // Keep state structure; apply to API later
-                      // setState(() { ... });
-                      // _loadFirstPage();
+                      await _loadFirstPageFiltered(result);
+                    } else {
+                      // ไม่มีฟิลเตอร์แล้ว → โหลดปกติ และทำให้ FilterPill ไม่ขึ้นสีเขียว
+                      setState(() => _activeFilter = null);
+                      await _loadFirstPage();
                     }
+
                   },
                 ),
               ],

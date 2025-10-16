@@ -84,6 +84,47 @@ class DatabaseService {
     return PagedResult(items: items, nextCursor: next);
   }
 
+  // ---------- Feed with server-side filters (/posts/feed) ----------
+  // GET /posts/feed?limit=&cursor=&sort=&category=&role=
+  Future<PagedResult<Post>> getFeed({
+    List<String>? categories,
+    List<String>? roles,
+    String sort = 'time', // 'time' | 'popular'
+    int limit = 20,
+    String? cursor,
+  }) async {
+    // CSV ที่ backend ต้องการ
+    final catCsv = (categories == null || categories.isEmpty) ? null : categories.join(',');
+    final roleCsv = (roles == null || roles.isEmpty) ? null : roles.join(',');
+
+    final uri = _buildUri('/posts/feed', {
+      'limit': '$limit',
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      if (sort.isNotEmpty) 'sort': sort,
+      if (catCsv != null) 'category': catCsv,
+      if (roleCsv != null) 'role': roleCsv,
+    });
+
+    // ignore: avoid_print
+    print('[getFeed] GET $uri');
+
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+
+    final map = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = (map['items'] ?? map['Items'] ?? map['data']) as List<dynamic>? ?? const [];
+    final items = list
+        .whereType<Map<String, dynamic>>()
+        .map((j) => Post.fromJson(j))
+        .toList();
+    final next = (map['next_cursor'] ?? map['NextCursor'] ?? map['nextCursor'])?.toString();
+
+    return PagedResult(items: items, nextCursor: next);
+  }
+
   // ---------- Likes ----------
   // POST /likes { targetId, targetType: 'post' | 'comment' }
   Future<({bool liked, int likeCount})> toggleLike({
@@ -210,6 +251,8 @@ class DatabaseService {
     final next = (map['nextCursor'] ?? map['next_cursor']) as String?;
     return PagedResult(items: items, nextCursor: next);
   }
+
+  
 
   // ---------- Trends (trending tags + posts) ----------
   // Integrates with backend endpoints:
@@ -855,4 +898,45 @@ class DatabaseService {
     if (data is! List) return const <Map<String, dynamic>>[];
     return data.map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
+
+  // ---------- Categories ----------
+  //=GET /categories?search=&limit=
+
+  Future<List<Map<String, dynamic>>> getCategoriesFiber({
+    String? search,
+    int? limit,
+  }) async {
+    final qp = <String, String>{};
+    if (search != null && search.isNotEmpty) qp['search'] = search;
+    if (limit != null && limit > 0) qp['limit'] = '$limit';
+
+    final uri = _buildUri('/categories', qp);
+
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+
+    final parsed = jsonDecode(res.body);
+
+    if (parsed is List) {
+      return parsed
+          .map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+
+    if (parsed is Map<String, dynamic>) {
+      final list = (parsed['items'] ??
+                    parsed['data'] ??
+                    parsed['categories'] ??
+                    const []) as List<dynamic>;
+      return list
+          .map<Map<String, dynamic>>((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+
+    return const <Map<String, dynamic>>[];
+  }
+
+
 }

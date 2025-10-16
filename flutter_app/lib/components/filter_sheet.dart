@@ -1,29 +1,21 @@
 // lib/components/filter_sheet.dart
-import 'dart:convert';
-import 'dart:io';
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-
 import 'app_colors.dart';
-import '../services/auth_service.dart'; // ใช้ baseUrl + headers ของโปรเจกต์
 
-/* ─────────── Debug ─────────── */
-const bool _DBG = true;
-void _d(Object? o) { if (_DBG) debugPrint('[FilterSheet] $o'); }
+import '../services/database_service.dart'; // ใช้ wrapper ทั้งหมด
 
 /* ─────────── Models ─────────── */
 class OptionItem {
-  final String id;    // ex: org_path หรือ category short_name
-  final String label; // ex: display name
+  final String id;    // org_path หรือ category _id
+  final String label; // display name
   const OptionItem(this.id, this.label);
 }
 
 class FilterData {
-  final List<OptionItem> faculties;                 // /faculty/<fac>
-  final List<OptionItem> clubs;                     // โหนดทั้งหมดใต้ /club หรือ /clubs
-  final List<OptionItem> categories;                // id = short_name, label = category_name
-  final Map<String, List<OptionItem>> departmentsByFaculty; // facultyPath -> descendants
+  final List<OptionItem> faculties;
+  final List<OptionItem> clubs;
+  final List<OptionItem> categories;
+  final Map<String, List<OptionItem>> departmentsByFaculty;
 
   const FilterData({
     required this.faculties,
@@ -33,20 +25,11 @@ class FilterData {
   });
 }
 
-/* ─────────── Result ─────────── */
 class FilterSheetResult {
   final Set<String> facultyIds;
   final Set<String> clubIds;
-  final Set<String> categoryIds;    // short_name
+  final Set<String> categoryIds;
   final Set<String> departmentIds;
-
-  Set<String> get rolesIds {
-    final out = <String>{};
-    for (final f in facultyIds) { if (f.isNotEmpty) out.add('$f/*'); }
-    for (final c in clubIds)    { if (c.isNotEmpty) out.add('$c/*'); }
-    for (final d in departmentIds) { if (d.isNotEmpty) out.add(d); }
-    return out;
-  }
 
   const FilterSheetResult({
     this.facultyIds = const <String>{},
@@ -55,8 +38,17 @@ class FilterSheetResult {
     this.departmentIds = const <String>{},
   });
 
+  Set<String> get rolesIds {
+    final out = <String>{};
+    for (final f in facultyIds)   { if (f.isNotEmpty) out.add('${_normPath(f)}/*'); }
+    for (final c in clubIds)      { if (c.isNotEmpty) out.add('${_normPath(c)}/*'); }
+    for (final d in departmentIds){ if (d.isNotEmpty) out.add(_normPath(d)); }
+    return out;
+  }
+
   @override
-  String toString() => 'FilterSheetResult(faculty=$facultyIds, dept=$departmentIds, clubs=$clubIds, cat=$categoryIds, roles=$rolesIds)';
+  String toString() =>
+    'FilterSheetResult(faculty=$facultyIds, dept=$departmentIds, clubs=$clubIds, cat=$categoryIds, roles=$rolesIds)';
 }
 
 /* ─────────── Tabs ─────────── */
@@ -80,28 +72,24 @@ class FilterBottomSheet extends StatefulWidget {
 class _FilterBottomSheetState extends State<FilterBottomSheet> {
   _TabId _tab = _TabId.roles;
 
-  // dropdown open state
   bool _openFaculty = true;
   bool _openClubs = true;
 
-  // selections
   late Set<String> _facultySel, _clubSel, _categorySel, _deptSel;
   final Map<String, bool> _deptOpenByFaculty = {};
 
-  // search
   final _searchCtl = TextEditingController();
   String _query = '';
 
-  // data future
   late Future<FilterData> _filtersFuture;
 
   @override
   void initState() {
     super.initState();
-    _facultySel = {...widget.initial.facultyIds};
-    _clubSel = {...widget.initial.clubIds};
+    _facultySel  = {...widget.initial.facultyIds};
+    _clubSel     = {...widget.initial.clubIds};
     _categorySel = {...widget.initial.categoryIds};
-    _deptSel = {...widget.initial.departmentIds};
+    _deptSel     = {...widget.initial.departmentIds};
 
     _filtersFuture = widget.loadFilters().then((d) {
       for (final f in d.faculties) {
@@ -110,7 +98,9 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       return d;
     });
 
-    _searchCtl.addListener(() => setState(() => _query = _searchCtl.text.trim()));
+    _searchCtl.addListener(() {
+      setState(() => _query = _searchCtl.text.trim());
+    });
   }
 
   @override
@@ -130,7 +120,10 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
               child = Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text('Failed to load: ${snap.error}', style: const TextStyle(color: Colors.red)),
+                  child: Text(
+                    'Failed to load filters',
+                    style: const TextStyle(color: Colors.red),
+                  ),
                 ),
               );
             } else {
@@ -144,8 +137,13 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                     padding: EdgeInsets.symmetric(horizontal: 16),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('Filters',
-                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.sage),
+                      child: Text(
+                        'Filters',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.sage,
+                        ),
                       ),
                     ),
                   ),
@@ -154,7 +152,14 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                   const SizedBox(height: 8),
                   _searchBar(),
                   const Divider(height: 1),
-                  Expanded(child: (_tab == _TabId.roles) ? _rolesPanel(data) : _categoryPanel(data)),
+                  Expanded(
+                    child: (_tab == _TabId.roles)
+                        ? _rolesPanel(data)
+                        : _categoryPanel(data),
+                  ),
+                  // ▼▼▼ สรุปตัวเลือกที่ถูกเลือก (รวม faculty/department/club/category) ▼▼▼
+                  _selectedSummaryArea(data),
+                  // ▲▲▲
                   _bottomButtons(),
                 ],
               );
@@ -170,11 +175,14 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 
-  /* ─────────── UI helpers ─────────── */
+  /* UI helpers */
   Widget _grabber() => Container(
-        width: 40, height: 4,
-        decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(2)),
-      );
+    width: 40, height: 4,
+    decoration: BoxDecoration(
+      color: Colors.black26,
+      borderRadius: BorderRadius.circular(2),
+    ),
+  );
 
   Widget _segmentedTabs() {
     return Padding(
@@ -182,11 +190,16 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       child: SizedBox(
         height: 44,
         child: Container(
-          decoration: BoxDecoration(color: const Color(0xFFF4F4F6), borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF4F4F6),
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: Row(
             children: [
-              _segBtn('Roles', selected: _tab == _TabId.roles, onTap: () => setState(() => _tab = _TabId.roles)),
-              _segBtn('Category', selected: _tab == _TabId.category, onTap: () => setState(() => _tab = _TabId.category)),
+              _segBtn('Roles', selected: _tab == _TabId.roles,
+                  onTap: () => setState(() => _tab = _TabId.roles)),
+              _segBtn('Category', selected: _tab == _TabId.category,
+                  onTap: () => setState(() => _tab = _TabId.category)),
             ],
           ),
         ),
@@ -197,24 +210,35 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
   Widget _segBtn(String text, {required bool selected, required VoidCallback onTap}) {
     return Expanded(
       child: InkWell(
-        onTap: onTap, borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            boxShadow: selected ? const [BoxShadow(blurRadius: 10, color: Color(0x14000000), offset: Offset(0, 3))] : null,
+            boxShadow: selected
+                ? const [BoxShadow(blurRadius: 10, color: Color(0x14000000), offset: Offset(0, 3))]
+                : null,
           ),
           alignment: Alignment.center,
-          child: Text(text, style: TextStyle(fontWeight: FontWeight.w700, color: selected ? AppColors.sage : Colors.black87)),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.sage : Colors.black87,
+            ),
+          ),
         ),
       ),
     );
   }
 
   Widget _searchBar({
-    double height = 40, double radius = 60, double fontSize = 15,
+    double height = 40,
+    double radius = 60,
+    double fontSize = 15,
     EdgeInsets margin = const EdgeInsets.fromLTRB(12, 6, 12, 8),
   }) {
     return Padding(
@@ -222,33 +246,46 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       child: SizedBox(
         height: height,
         child: TextField(
-          controller: _searchCtl, textAlignVertical: TextAlignVertical.center,
+          controller: _searchCtl,
+          textAlignVertical: TextAlignVertical.center,
           style: TextStyle(fontSize: fontSize),
           decoration: InputDecoration(
-            hintText: 'Search…', isDense: true, filled: true, fillColor: const Color(0xFFF7F7F7),
+            hintText: 'Search…',
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFF7F7F7),
             prefixIcon: const Icon(Icons.search),
             prefixIconConstraints: BoxConstraints(minWidth: height, minHeight: height),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(radius), borderSide: BorderSide.none),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(radius),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
       ),
     );
   }
 
-  /* ─────────── Panels ─────────── */
+  /* Panels */
   Widget _rolesPanel(FilterData data) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
       children: [
         _roleCard(
-          color: Colors.teal, icon: Icons.school, title: 'Faculty',
-          open: _openFaculty, onToggle: () => setState(() => _openFaculty = !_openFaculty),
+          color: Colors.teal,
+          icon: Icons.school,
+          title: 'Faculty',
+          open: _openFaculty,
+          onToggle: () => setState(() => _openFaculty = !_openFaculty),
           child: _facultyContent(data),
         ),
         _roleCard(
-          color: Colors.indigo, icon: Icons.groups, title: 'Clubs',
-          open: _openClubs, onToggle: () => setState(() => _openClubs = !_openClubs),
+          color: Colors.indigo,
+          icon: Icons.groups,
+          title: 'Clubs',
+          open: _openClubs,
+          onToggle: () => setState(() => _openClubs = !_openClubs),
           child: _clubsContent(data),
         ),
       ],
@@ -261,25 +298,33 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
       children: [
         Wrap(
-          spacing: 8, runSpacing: 10,
+          spacing: 8,
+          runSpacing: 10,
           children: items.map((o) => _pill(
-            o, _categorySel.contains(o.id), const Color.fromARGB(255, 64, 80, 107),
-            onTap: () => setState(() => _categorySel.contains(o.id) ? _categorySel.remove(o.id) : _categorySel.add(o.id)),
+            o, _categorySel.contains(o.id),
+            const Color.fromARGB(255, 64, 80, 107),
+            onTap: () => setState(() {
+              _categorySel.contains(o.id) ? _categorySel.remove(o.id) : _categorySel.add(o.id);
+            }),
           )).toList(),
         ),
       ],
     );
   }
 
-  /* ─────────── Role card ─────────── */
   Widget _roleCard({
-    required Color color, required IconData icon, required String title,
-    required bool open, required VoidCallback onToggle, required Widget child,
+    required Color color,
+    required IconData icon,
+    required String title,
+    required bool open,
+    required VoidCallback onToggle,
+    required Widget child,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white, borderRadius: BorderRadius.circular(18),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
         boxShadow: const [BoxShadow(blurRadius: 12, color: Color(0x14000000), offset: Offset(0, 4))],
         border: Border.all(color: const Color(0xFFEAEAEA)),
       ),
@@ -294,11 +339,15 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                   Container(
                     width: 36, height: 36,
                     decoration: BoxDecoration(color: color.withOpacity(.12), shape: BoxShape.circle),
-                    alignment: Alignment.center, child: Icon(icon, color: color),
+                    alignment: Alignment.center,
+                    child: Icon(icon, color: color),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(child: Text('', style: TextStyle(fontSize: 0, fontWeight: FontWeight.w700))),
-                  Expanded(flex: 100, child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                  Expanded(
+                    flex: 100,
+                    child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
                   Icon(open ? Icons.expand_less : Icons.expand_more, color: Colors.black54),
                 ],
               ),
@@ -307,7 +356,10 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 160),
             crossFadeState: open ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-            firstChild: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: child),
+            firstChild: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: child,
+            ),
             secondChild: const SizedBox.shrink(),
           ),
         ],
@@ -338,12 +390,17 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     final bool hasDepts = allDepts.isNotEmpty;
 
     final bool openDept = _deptOpenByFaculty[fid] ?? false;
-    final bool anyDeptMatchWhenSearching = _query.isNotEmpty && allDepts.any((d) => _matches(d.label));
+    final bool anyDeptMatchWhenSearching =
+      _query.isNotEmpty && allDepts.any((d) => _matches(d.label));
     final bool showDeptArea = hasDepts && (openDept || anyDeptMatchWhenSearching);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(color: const Color(0xFFF9FAFB), borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0xFFECECEC))),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF9FAFB),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFECECEC)),
+      ),
       child: Column(
         children: [
           ListTile(
@@ -359,11 +416,21 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                   if (hasDepts) _deptSel.addAll(allDepts.map((e) => e.id));
                 }
               }),
-              activeColor: Colors.teal, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              activeColor: Colors.teal,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            title: Text(faculty.label, style: TextStyle(fontWeight: FontWeight.w600, color: selected ? Colors.teal : Colors.black87)),
+            title: Text(
+              faculty.label,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.teal : Colors.black87,
+              ),
+            ),
             trailing: hasDepts
-                ? IconButton(icon: Icon(openDept ? Icons.expand_less : Icons.expand_more), onPressed: () => setState(() => _deptOpenByFaculty[fid] = !openDept))
+                ? IconButton(
+                    icon: Icon(openDept ? Icons.expand_less : Icons.expand_more),
+                    onPressed: () => setState(() => _deptOpenByFaculty[fid] = !openDept),
+                  )
                 : const SizedBox.shrink(),
             onTap: () => setState(() {
               if (selected) {
@@ -383,14 +450,17 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
 
   Widget _deptList(FilterData data, String fid) {
     final allDepts = data.departmentsByFaculty[fid] ?? const <OptionItem>[];
-    final List<OptionItem> depts = _query.isEmpty ? allDepts : allDepts.where((d) => _matches(d.label)).toList();
+    final List<OptionItem> depts =
+        _query.isEmpty ? allDepts : allDepts.where((d) => _matches(d.label)).toList();
 
     if (allDepts.isEmpty) return const SizedBox.shrink();
-
     if (_query.isNotEmpty && depts.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
-        child: Align(alignment: Alignment.centerLeft, child: Text('No departments match your search', style: TextStyle(color: Colors.black54))),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text('No departments match your search', style: TextStyle(color: Colors.black54)),
+        ),
       );
     }
 
@@ -415,15 +485,23 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             borderRadius: BorderRadius.circular(999),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: allSelected ? Colors.teal.withOpacity(.8) : const Color(0xFFF0F0F0), borderRadius: BorderRadius.circular(999)),
-              child: Text(allSelected ? 'Unselect all' : 'Select all', style: TextStyle(color: allSelected ? Colors.white : Colors.black87)),
+              decoration: BoxDecoration(
+                color: allSelected ? Colors.teal.withOpacity(.8) : const Color(0xFFF0F0F0),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                allSelected ? 'Unselect all' : 'Select all',
+                style: TextStyle(color: allSelected ? Colors.white : Colors.black87),
+              ),
             ),
           ),
           const SizedBox(height: 8),
           Wrap(
-            spacing: 8, runSpacing: 10,
-            children: depts.map((o) => _pill(o, _deptSel.contains(o.id), Colors.teal.shade700, onTap: () {
-              setState(() {
+            spacing: 8,
+            runSpacing: 10,
+            children: depts.map((o) => _pill(
+              o, _deptSel.contains(o.id), Colors.teal.shade700,
+              onTap: () => setState(() {
                 if (_deptSel.contains(o.id)) {
                   _deptSel.remove(o.id);
                 } else {
@@ -435,27 +513,368 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                 } else {
                   _facultySel.remove(fid);
                 }
-              });
-            })).toList(),
+              }),
+            )).toList(),
           ),
         ],
       ),
     );
   }
 
-  /* ─────────── Clubs (ALL descendants) ─────────── */
   Widget _clubsContent(FilterData data) {
-    final items = _filtered(data.clubs); // clubs รวมทุกระดับแล้ว
+    final items = _filtered(data.clubs);
     return Wrap(
-      spacing: 8, runSpacing: 10,
-      children: items.map((o) => _pill(o, _clubSel.contains(o.id), Colors.indigo, onTap: () {
-        setState(() => _clubSel.contains(o.id) ? _clubSel.remove(o.id) : _clubSel.add(o.id));
-      })).toList(),
+      spacing: 8,
+      runSpacing: 10,
+      children: items.map((o) => _pill(
+        o, _clubSel.contains(o.id), Colors.indigo,
+        onTap: () => setState(() {
+          _clubSel.contains(o.id) ? _clubSel.remove(o.id) : _clubSel.add(o.id);
+        }),
+      )).toList(),
     );
   }
 
-  /* ─────────── Pill ─────────── */
   Widget _pill(OptionItem o, bool selected, Color color, {required VoidCallback onTap}) {
     return InkWell(
-      onTap: onTap, borderRadius: BorderRadius.circular(999),
-      child: Animated
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? color : const Color(0xFFF0F0F0),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          o.label,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : Colors.black87,
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _matches(String s) {
+    if (_query.isEmpty) return true;
+    return s.toLowerCase().contains(_query.toLowerCase());
+  }
+
+  List<OptionItem> _filtered(List<OptionItem> xs) {
+    if (_query.isEmpty) return xs;
+    final q = _query.toLowerCase();
+    return xs.where((e) => e.label.toLowerCase().contains(q)).toList();
+  }
+
+  // ─────────── Selected summary pills ───────────
+  Widget _selectedSummaryArea(FilterData data) {
+    // Map สำหรับ lookup label
+    final facLabel = { for (final f in data.faculties) f.id : f.label };
+    final clubLabel = { for (final c in data.clubs) c.id : c.label };
+    final catLabel  = { for (final c in data.categories) c.id : c.label };
+    final deptLabel = <String, String>{
+      for (final entry in data.departmentsByFaculty.entries)
+        for (final d in entry.value) d.id : d.label
+    };
+
+    final pills = <Widget>[];
+
+    // Faculties
+    for (final id in _facultySel) {
+      final label = facLabel[id] ?? id.split('/').last;
+      pills.add(_smallRemovablePill(label, onRemove: () {
+        setState(() {
+          _facultySel.remove(id);
+          final depts = data.departmentsByFaculty[id] ?? const <OptionItem>[];
+          _deptSel.removeAll(depts.map((e) => e.id));
+        });
+      }));
+    }
+
+    // Departments
+    for (final id in _deptSel) {
+      final label = deptLabel[id] ?? id.split('/').last;
+      pills.add(_smallRemovablePill(label, onRemove: () {
+        setState(() {
+          _deptSel.remove(id);
+          // ถ้าถอด dept ออก ให้ถอด faculty ด้วยเพื่อความชัดเจน
+          for (final e in data.departmentsByFaculty.entries) {
+            if (e.value.any((d) => d.id == id)) {
+              _facultySel.remove(e.key);
+              break;
+            }
+          }
+        });
+      }));
+    }
+
+    // Clubs
+    for (final id in _clubSel) {
+      final label = clubLabel[id] ?? id.split('/').last;
+      pills.add(_smallRemovablePill(label, onRemove: () {
+        setState(() => _clubSel.remove(id));
+      }));
+    }
+
+    // Categories
+    for (final id in _categorySel) {
+      final label = catLabel[id] ?? id;
+      pills.add(_smallRemovablePill(label, onRemove: () {
+        setState(() => _categorySel.remove(id));
+      }));
+    }
+
+    if (pills.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Selected', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: pills,
+          ),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+
+  Widget _smallRemovablePill(String label, {required VoidCallback onRemove}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onRemove,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFF2F3),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0xFFDDE3E6)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 6),
+            const Icon(Icons.close, size: 16, color: Colors.black54),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomButtons() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => setState(() {
+                _facultySel.clear();
+                _clubSel.clear();
+                _categorySel.clear();
+                _deptSel.clear();
+              }),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.sage,
+                side: const BorderSide(color: AppColors.sage),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
+              ),
+              child: const Text('Clear'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ElevatedButton(
+              onPressed: () {
+                final hasAny =
+                    _facultySel.isNotEmpty ||
+                    _clubSel.isNotEmpty ||
+                    _categorySel.isNotEmpty ||
+                    _deptSel.isNotEmpty;
+
+                if (!hasAny) {
+                  // ไม่มีตัวเลือกใด ๆ → คืนค่า null
+                  Navigator.of(context).pop<FilterSheetResult?>(null);
+                  return;
+                }
+                Navigator.of(context).pop(
+                  FilterSheetResult(
+                    facultyIds: _facultySel,
+                    clubIds: _clubSel,
+                    categoryIds: _categorySel,
+                    departmentIds: _deptSel,
+                  ),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.sage,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60)),
+                elevation: 2,
+              ),
+              child: const Text('Apply'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ *  Loader ผ่าน DatabaseService (ไม่ยิง http ตรง)
+ * ────────────────────────────────────────────────────────────────────────────*/
+
+String _normPath(String p) {
+  var s = p.trim();
+  if (s.isEmpty) return s;
+  if (!s.startsWith('/')) s = '/$s';
+  if (s.endsWith('/') && s.length > 1) s = s.substring(0, s.length - 1);
+  s = s.replaceAll(RegExp(r'/+'), '/');
+  return s;
+}
+
+/// เดินต้นไม้ org แล้ว flatten เป็น OptionItem(org_path, name)
+List<OptionItem> _extractNodes(dynamic data) {
+  final out = <OptionItem>[];
+
+  void dig(dynamic n) {
+    if (n == null) return;
+    if (n is List) { for (final x in n) { dig(x); } return; }
+    if (n is Map<String, dynamic>) {
+      final rawPath = (n['org_path'] ?? n['path'] ?? n['orgPath'] ?? '').toString();
+      final path = _normPath(rawPath);
+      final name = (n['name'] ?? n['display_name'] ?? n['title'] ?? n['label'] ?? path).toString();
+      if (path.isNotEmpty) out.add(OptionItem(path, name));
+      final children = n['children'];
+      if (children != null) dig(children);
+      return;
+    }
+  }
+
+  dig(data);
+  return out;
+}
+
+/// หา segment ราก (เช่น 'fac' หรือ 'faculty' หรือ 'faculties')
+String? _detectRootSegment(Iterable<OptionItem> nodes, List<String> candidates) {
+  final seen = nodes.map((n) => _normPath(n.id)).toList();
+  for (final seg in candidates) {
+    final pat = RegExp('/$seg(/|\$)');
+    if (seen.any((p) => pat.hasMatch(p))) return seg;
+  }
+  return null;
+}
+
+/// คืน “คณะ” เป็นลูกชั้นแรกของ <segment>
+List<OptionItem> _immediateChildrenBySegment(List<OptionItem> flat, String segment) {
+  final out = <String, String>{}; // id -> label
+  final labelById = { for (final n in flat) _normPath(n.id) : n.label };
+
+  for (final n in flat) {
+    final id = _normPath(n.id);
+    final parts = id.split('/'); // ["", "...", "fac|faculty", "<fac>", ...]
+    final idx = parts.indexOf(segment);
+    if (idx <= 0) continue;
+    if (idx + 1 >= parts.length) continue;
+    final facId = '/$segment/${parts[idx + 1]}';
+    out.putIfAbsent(facId, () => labelById[facId] ?? n.label);
+  }
+  return out.entries.map((e) => OptionItem(e.key, e.value)).toList();
+}
+
+/// อยู่ใต้คณะที่กำหนด (ทุกชั้น)
+bool _isUnderFacultyBySegment(String nodeId, String facultyId, String segment) {
+  final nid = _normPath(nodeId);
+  final fid = _normPath(facultyId);
+  final facSlug = fid.split('/').last;
+  return RegExp('/$segment/${RegExp.escape(facSlug)}/').hasMatch('$nid/');
+}
+
+/// โหลด filters ทั้งหมดผ่าน DatabaseService
+Future<FilterData> loadFiltersWithDb(DatabaseService db) async {
+  // Faculties tree
+  List<Map<String, dynamic>> facTree = const [];
+  for (final start in const ['/fac', '/faculty', '/faculties']) {
+    try {
+      facTree = await db.getOrgTreeFiber(start: start, depth: 10);
+      if (facTree.isNotEmpty) break;
+    } catch (_) {/* try next */}
+  }
+  final facNodes = _extractNodes(facTree);
+  final rootSeg = _detectRootSegment(facNodes, const ['fac', 'faculty', 'faculties']);
+  final List<OptionItem> faculties = (rootSeg == null)
+      ? const <OptionItem>[]
+      : _immediateChildrenBySegment(facNodes, rootSeg);
+
+  final Map<String, List<OptionItem>> departmentsByFaculty = {
+    for (final f in faculties) f.id: <OptionItem>[],
+  };
+  if (rootSeg != null) {
+    for (final f in faculties) {
+      departmentsByFaculty[f.id] = facNodes.where((n) =>
+        _isUnderFacultyBySegment(n.id, f.id, rootSeg) &&
+        _normPath(n.id) != _normPath(f.id)
+      ).toList();
+    }
+  }
+
+  // Clubs (all descendants)
+  List<Map<String, dynamic>> clubTree = const [];
+  for (final start in const ['/club', '/clubs']) {
+    try {
+      clubTree = await db.getOrgTreeFiber(start: start, depth: 10);
+      if (clubTree.isNotEmpty) break;
+    } catch (_) {/* try next */}
+  }
+  final clubNodes = _extractNodes(clubTree);
+  final List<OptionItem> clubs = clubNodes.where((n) {
+    final id = _normPath(n.id);
+    return id.startsWith('/club/') || id.startsWith('/clubs/');
+  }).toList();
+
+  // Categories → ใช้ _id เป็น id เสมอ
+  final rawCats = await db.getCategoriesFiber();
+  final categories = <OptionItem>[
+    for (final e in rawCats)
+      if (((e['category_name'] ?? e['name'] ?? e['title'])?.toString().trim() ?? '').isNotEmpty)
+        OptionItem(
+          (e['_id'] ?? '').toString().trim(), // ใช้ _id เสมอ
+          (e['category_name'] ?? e['name'] ?? e['title']).toString().trim(),
+        ),
+  ];
+
+  // sort by label
+  int _cmp(OptionItem a, OptionItem b) =>
+      a.label.toLowerCase().compareTo(b.label.toLowerCase());
+  faculties.sort(_cmp);
+  clubs.sort(_cmp);
+  categories.sort(_cmp);
+
+  return FilterData(
+    faculties: faculties,
+    clubs: clubs,
+    categories: categories,
+    departmentsByFaculty: departmentsByFaculty,
+  );
+}
+
+// ใช้ชื่อง่ายๆ ให้หน้าอื่นเรียก
+Future<FilterData> mockLoadFilters() {
+  // fallback เผื่อโค้ดเก่าอ้างชื่อเดิม
+  final db = DatabaseService();
+  return loadFiltersWithDb(db);
+}
