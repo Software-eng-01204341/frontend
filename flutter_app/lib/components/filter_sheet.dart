@@ -38,11 +38,12 @@ class FilterSheetResult {
     this.departmentIds = const <String>{},
   });
 
+  // rolesIds: faculty/club -> wildcard path "…/*", department -> path ตรง ๆ
   Set<String> get rolesIds {
     final out = <String>{};
-    for (final f in facultyIds)   { if (f.isNotEmpty) out.add('${_normPath(f)}/*'); }
-    for (final c in clubIds)      { if (c.isNotEmpty) out.add('${_normPath(c)}/*'); }
-    for (final d in departmentIds){ if (d.isNotEmpty) out.add(_normPath(d)); }
+    for (final f in facultyIds)    { final n=_normPath(f); if (n.isNotEmpty) out.add('$n/*'); }
+    for (final c in clubIds)       { final n=_normPath(c); if (n.isNotEmpty) out.add('$n/*'); }
+    for (final d in departmentIds) { final n=_normPath(d); if (n.isNotEmpty) out.add(n); }
     return out;
   }
 
@@ -408,12 +409,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             leading: Checkbox(
               value: selected,
               onChanged: (_) => setState(() {
+                // ✅ เลิก auto add/remove ภาคทั้งหมด — คณะเป็นอิสระ
                 if (selected) {
                   _facultySel.remove(fid);
-                  if (hasDepts) _deptSel.removeAll(allDepts.map((e) => e.id));
                 } else {
                   _facultySel.add(fid);
-                  if (hasDepts) _deptSel.addAll(allDepts.map((e) => e.id));
                 }
               }),
               activeColor: Colors.teal,
@@ -433,12 +433,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                   )
                 : const SizedBox.shrink(),
             onTap: () => setState(() {
+              // ✅ เช่นเดียวกับ checkbox
               if (selected) {
                 _facultySel.remove(fid);
-                if (hasDepts) _deptSel.removeAll(allDepts.map((e) => e.id));
               } else {
                 _facultySel.add(fid);
-                if (hasDepts) _deptSel.addAll(allDepts.map((e) => e.id));
               }
             }),
           ),
@@ -476,10 +475,10 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             onTap: () => setState(() {
               if (allSelected) {
                 _deptSel.removeAll(allIds);
-                _facultySel.remove(fid);
+                _facultySel.remove(fid); // ถอน “ครบทั้งคณะ” แล้วเลิกติ๊กคณะ
               } else {
                 _deptSel.addAll(allIds);
-                _facultySel.add(fid);
+                _facultySel.add(fid);    // เลือกภาคครบ → ติ๊กคณะให้
               }
             }),
             borderRadius: BorderRadius.circular(999),
@@ -570,40 +569,62 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
 
   // ─────────── Selected summary pills ───────────
   Widget _selectedSummaryArea(FilterData data) {
-    // Map สำหรับ lookup label
-    final facLabel = { for (final f in data.faculties) f.id : f.label };
-    final clubLabel = { for (final c in data.clubs) c.id : c.label };
+    // Lookup labels
+    final facLabel = { for (final f in data.faculties) _normPath(f.id) : f.label };
+    final clubLabel = { for (final c in data.clubs) _normPath(c.id) : c.label };
     final catLabel  = { for (final c in data.categories) c.id : c.label };
-    final deptLabel = <String, String>{
-      for (final entry in data.departmentsByFaculty.entries)
-        for (final d in entry.value) d.id : d.label
-    };
+
+    // dept label + reverse map: deptId -> facultyId (normalize ทั้งคู่)
+    final deptLabel = <String, String>{};
+    final deptToFaculty = <String, String>{};
+    data.departmentsByFaculty.forEach((fid, list) {
+      final nf = _normPath(fid);
+      for (final d in list) {
+        final nd = _normPath(d.id);
+        deptLabel[nd] = d.label;
+        deptToFaculty[nd] = nf;
+      }
+    });
 
     final pills = <Widget>[];
 
-    // Faculties
-    for (final id in _facultySel) {
+    // Faculties (แสดงชื่อคณะ)
+    for (final rawId in _facultySel) {
+      final id = _normPath(rawId);
       final label = facLabel[id] ?? id.split('/').last;
       pills.add(_smallRemovablePill(label, onRemove: () {
         setState(() {
-          _facultySel.remove(id);
-          final depts = data.departmentsByFaculty[id] ?? const <OptionItem>[];
-          _deptSel.removeAll(depts.map((e) => e.id));
+          _facultySel.removeWhere((x) => _normPath(x) == id);
+          // ✅ เคลียร์ภาคใต้คณะ (กันค้าง)
+          final allDepts = (data.departmentsByFaculty[id] ?? const <OptionItem>[])
+              .map((e) => _normPath(e.id));
+          _deptSel.removeWhere((x) => allDepts.contains(_normPath(x)));
         });
       }));
     }
 
-    // Departments
-    for (final id in _deptSel) {
+    // Departments (ซ่อนถ้าคณะของมันถูกเลือกอยู่)
+    final normalizedFacSel = _facultySel.map(_normPath).toSet();
+    for (final rawId in _deptSel) {
+      final id = _normPath(rawId);
+      final parentFid = deptToFaculty[id];
+      if (parentFid != null && normalizedFacSel.contains(parentFid)) {
+        // ถ้าคณะถูกเลือกแล้ว ไม่ต้องแสดงภาคซ้ำ
+        continue;
+      }
       final label = deptLabel[id] ?? id.split('/').last;
       pills.add(_smallRemovablePill(label, onRemove: () {
         setState(() {
-          _deptSel.remove(id);
-          // ถ้าถอด dept ออก ให้ถอด faculty ด้วยเพื่อความชัดเจน
-          for (final e in data.departmentsByFaculty.entries) {
-            if (e.value.any((d) => d.id == id)) {
-              _facultySel.remove(e.key);
-              break;
+          _deptSel.removeWhere((x) => _normPath(x) == id);
+          // อัปเดตสถานะคณะ (ถ้าเคยติ๊กเพราะภาคครบทั้งคณะ)
+          if (parentFid != null) {
+            final allIds = (data.departmentsByFaculty[parentFid] ?? const <OptionItem>[])
+                .map((e) => _normPath(e.id))
+                .toSet();
+            final nowAllSelected = allIds.isNotEmpty &&
+                allIds.every((x) => _deptSel.map(_normPath).contains(x));
+            if (!nowAllSelected) {
+              _facultySel.removeWhere((x) => _normPath(x) == parentFid);
             }
           }
         });
@@ -611,10 +632,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     }
 
     // Clubs
-    for (final id in _clubSel) {
+    for (final rawId in _clubSel) {
+      final id = _normPath(rawId);
       final label = clubLabel[id] ?? id.split('/').last;
       pills.add(_smallRemovablePill(label, onRemove: () {
-        setState(() => _clubSel.remove(id));
+        setState(() => _clubSel.removeWhere((x) => _normPath(x) == id));
       }));
     }
 
@@ -626,9 +648,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
       }));
     }
 
-    if (pills.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (pills.isEmpty) return const SizedBox.shrink();
 
     return Container(
       width: double.infinity,
@@ -638,11 +658,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
         children: [
           const Text('Selected', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: pills,
-          ),
+          Wrap(spacing: 8, runSpacing: 8, children: pills),
           const SizedBox(height: 6),
         ],
       ),
@@ -684,7 +700,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                 _clubSel.clear();
                 _categorySel.clear();
                 _deptSel.clear();
-              }),
+              } ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.sage,
                 side: const BorderSide(color: AppColors.sage),
@@ -821,14 +837,15 @@ Future<FilterData> loadFiltersWithDb(DatabaseService db) async {
       : _immediateChildrenBySegment(facNodes, rootSeg);
 
   final Map<String, List<OptionItem>> departmentsByFaculty = {
-    for (final f in faculties) f.id: <OptionItem>[],
+    for (final f in faculties) _normPath(f.id): <OptionItem>[],
   };
   if (rootSeg != null) {
     for (final f in faculties) {
-      departmentsByFaculty[f.id] = facNodes.where((n) =>
-        _isUnderFacultyBySegment(n.id, f.id, rootSeg) &&
-        _normPath(n.id) != _normPath(f.id)
-      ).toList();
+      final fid = _normPath(f.id);
+      departmentsByFaculty[fid] = facNodes.where((n) =>
+        _isUnderFacultyBySegment(n.id, fid, rootSeg) &&
+        _normPath(n.id) != fid
+      ).map((n) => OptionItem(_normPath(n.id), n.label)).toList();
     }
   }
 
@@ -844,7 +861,7 @@ Future<FilterData> loadFiltersWithDb(DatabaseService db) async {
   final List<OptionItem> clubs = clubNodes.where((n) {
     final id = _normPath(n.id);
     return id.startsWith('/club/') || id.startsWith('/clubs/');
-  }).toList();
+  }).map((n) => OptionItem(_normPath(n.id), n.label)).toList();
 
   // Categories → ใช้ _id เป็น id เสมอ
   final rawCats = await db.getCategoriesFiber();
@@ -852,7 +869,7 @@ Future<FilterData> loadFiltersWithDb(DatabaseService db) async {
     for (final e in rawCats)
       if (((e['category_name'] ?? e['name'] ?? e['title'])?.toString().trim() ?? '').isNotEmpty)
         OptionItem(
-          (e['_id'] ?? '').toString().trim(), // ใช้ _id เสมอ
+          (e['_id'] ?? '').toString().trim(),
           (e['category_name'] ?? e['name'] ?? e['title']).toString().trim(),
         ),
   ];
@@ -874,7 +891,6 @@ Future<FilterData> loadFiltersWithDb(DatabaseService db) async {
 
 // ใช้ชื่อง่ายๆ ให้หน้าอื่นเรียก
 Future<FilterData> mockLoadFilters() {
-  // fallback เผื่อโค้ดเก่าอ้างชื่อเดิม
   final db = DatabaseService();
   return loadFiltersWithDb(db);
 }
