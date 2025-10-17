@@ -491,7 +491,13 @@ class _CreateEventPageState extends State<CreateEventPage> {
           'schedules': schedules,
         };
 
-        final res = await DatabaseService().createEventFiber(payload);
+        final res = await DatabaseService().createEventFiber(
+          payload,
+          imageBytes: _coverBytes,
+          imageFilename: 'cover.jpg',
+          postedAs: {'org_path': orgPath, 'position_key': posKey},
+          nodeId: nodeId,
+        );
         if (mounted) {
           await showDialog(
             context: context,

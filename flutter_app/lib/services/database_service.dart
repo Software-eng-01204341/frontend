@@ -647,7 +647,8 @@ class DatabaseService {
 
       // Try to derive imageUrl from common fields or media array
       String? imageUrl;
-      final cand = ev['imageUrl'] ?? ev['image_url'] ?? ev['image'] ?? ev['cover'] ?? ev['banner'] ?? ev['poster'];
+      // Accept various backend keys: imageUrl/image_url, pictureURL/picture_url, plus common fallbacks
+      final cand = ev['imageUrl'] ?? ev['image_url'] ?? ev['pictureURL'] ?? ev['picture_url'] ?? ev['image'] ?? ev['cover'] ?? ev['banner'] ?? ev['poster'];
       if (cand != null && cand.toString().trim().isNotEmpty) {
         imageUrl = cand.toString().trim();
       } else {
@@ -753,7 +754,60 @@ class DatabaseService {
   // ----- Event management (organizers) -----
 
   // POST /event { dto.EventRequestDTO }
-  Future<Map<String, dynamic>> createEventFiber(Map<String, dynamic> payload) async {
+  Future<Map<String, dynamic>> createEventFiber(Map<String, dynamic> payload, {
+    String? imagePath,
+    Uint8List? imageBytes,
+    String? imageFilename,
+    Map<String, dynamic>? postedAs, // { org_path, position_key }
+    String? nodeId,
+  }) async {
+    // If an image is provided, use multipart (backend expects multipart for /event)
+    if ((imageBytes != null && imageBytes.isNotEmpty) || (imagePath != null && imagePath.isNotEmpty)) {
+      final uri = _buildUri('/event', {});
+      final req = http.MultipartRequest('POST', uri);
+      req.headers.addAll(_headers(const {'Accept': 'application/json'}));
+
+      // Required fields used by backend handler
+      final pa = postedAs ?? payload['posted_as'] as Map<String, dynamic>?;
+      final orgPath = (pa?['org_path'] ?? payload['org_of_content'] ?? '').toString();
+      final posKey  = (pa?['position_key'] ?? '').toString();
+      final nid     = (nodeId ?? payload['node_id'] ?? payload['NodeID'] ?? '').toString();
+      if (nid.isNotEmpty) req.fields['NodeID'] = nid;
+      if (orgPath.isNotEmpty) req.fields['postedAs.org_path'] = orgPath;
+      if (posKey.isNotEmpty) req.fields['postedAs.position_key'] = posKey;
+
+      // Optional extras: topic/description/capacity/visibility as flat fields for forward-compat
+      void putField(String k) {
+        final v = payload[k];
+        if (v == null) return;
+        final s = v is String ? v : jsonEncode(v);
+        if (s.isNotEmpty) req.fields[k] = s;
+      }
+      for (final k in ['topic','description','max_participation','visibility','org_of_content','status','have_form']) {
+        putField(k);
+      }
+      if (payload['schedules'] != null) {
+        // Send schedules as JSON string
+        req.fields['schedules'] = jsonEncode(payload['schedules']);
+      }
+
+      // Attach image
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        final fname = (imageFilename == null || imageFilename.isEmpty) ? 'cover.jpg' : imageFilename;
+        req.files.add(http.MultipartFile.fromBytes('file', imageBytes, filename: fname));
+      } else if (imagePath != null && imagePath.isNotEmpty) {
+        req.files.add(await http.MultipartFile.fromPath('file', imagePath));
+      }
+
+      final streamed = await req.send().timeout(const Duration(seconds: 20));
+      final res = await http.Response.fromStream(streamed);
+      if (res.statusCode != 201) {
+        throw HttpException('POST $uri -> ${res.statusCode}: ${res.body}');
+      }
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+
+    // Fallback: JSON request (kept for compatibility)
     final uri = _buildUri('/event', {});
     final res = await _client
         .post(uri,

@@ -51,7 +51,8 @@ class AppEvent {
       location: json['location']?.toString(),
       startTime: parseTime(json['startTime']),
       endTime: json['endTime'] != null ? parseTime(json['endTime']) : null,
-      imageUrl: json['imageUrl']?.toString(),
+      // Accept multiple keys from backend for the event image
+      imageUrl: (json['imageUrl'] ?? json['image_url'] ?? json['pictureURL'] ?? json['picture_url'])?.toString(),
       organizer: json['organizer']?.toString(),
       isFree: json['isFree'] is bool ? json['isFree'] as bool : null,
       likeCount: json['likeCount'] is int ? json['likeCount'] as int : null,
