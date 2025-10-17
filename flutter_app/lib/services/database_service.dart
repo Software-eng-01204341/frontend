@@ -125,6 +125,44 @@ class DatabaseService {
     return PagedResult(items: items, nextCursor: next);
   }
 
+  //http://127.0.0.1:8000/posts/post_id
+  //ได้โพสต์เดียวที่มี is_liked
+  Future<Post> getPostByIdFiber(String id) async {
+    final uri = _buildUri('/posts/${Uri.encodeComponent(id)}', {});
+    final res = await _get(uri, extra: const {'Accept': 'application/json'});
+
+    if (res.statusCode != 200) {
+      throw HttpException('GET $uri -> ${res.statusCode}: ${res.body}');
+    }
+
+    final body = res.body.trim();
+    if (body.isEmpty) {
+      throw const HttpException('Empty response for GET /posts/:id');
+    }
+
+    final decoded = jsonDecode(body);
+
+    // รองรับหลายรูปแบบตอบกลับ:
+    // 1) map ตรงๆของโพสต์
+    // 2) ห่อใน key เช่น { "post": {...} } หรือ { "data": {...} }
+    Map<String, dynamic> jsonMap;
+    if (decoded is Map<String, dynamic>) {
+      if (decoded['post'] is Map<String, dynamic>) {
+        jsonMap = decoded['post'] as Map<String, dynamic>;
+      } else if (decoded['data'] is Map<String, dynamic>) {
+        jsonMap = decoded['data'] as Map<String, dynamic>;
+      } else {
+        jsonMap = decoded;
+      }
+    } else {
+      throw const HttpException('Unexpected response shape for /posts/:id');
+    }
+
+    // ปล่อยให้ Post.fromJson จัดการ mapping field ต่างๆ
+    // (เช่น postText -> message, commentCount -> comment, is_liked -> isLiked)
+    return Post.fromJson(jsonMap);
+  }
+
   // ---------- Likes ----------
   // POST /likes { targetId, targetType: 'post' | 'comment' }
   Future<({bool liked, int likeCount})> toggleLike({

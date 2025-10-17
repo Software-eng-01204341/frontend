@@ -21,6 +21,7 @@ class HomePage extends StatefulWidget {
 
   @override
   State<HomePage> createState() => _HomePageState();
+
 }
 
 class _HomePageState extends State<HomePage> {
@@ -63,6 +64,9 @@ class _HomePageState extends State<HomePage> {
   final Set<String> _liking = {};
   int _likeCountOf(Post p) => _likeCounts[p.id] ?? p.likeCount;
   int _commentCountOf(Post p) => _commentCounts[p.id] ?? p.comment;
+
+  // ✅ กันการเรียก /posts/:id ซ้ำต่อโพสต์
+  final Set<String> _checkedLikeIds = {};
 
   static const int _pageSize = 20;
 
@@ -112,6 +116,7 @@ class _HomePageState extends State<HomePage> {
         _posts = page.items;
         _nextCursor = page.nextCursor;
         _loading = false;
+        _checkedLikeIds.clear(); // รีเซ็ตสถานะการเช็คแบบ lazy
         for (final p in _posts) {
           _likeCounts[p.id] = p.likeCount;
           _commentCounts[p.id] = p.comment;
@@ -152,6 +157,7 @@ class _HomePageState extends State<HomePage> {
         _posts = page.items;
         _nextCursor = page.nextCursor;
         _loading = false;
+        _checkedLikeIds.clear(); // รีเซ็ตสถานะการเช็คแบบ lazy
 
         for (final p in _posts) {
           _likeCounts[p.id] = p.likeCount;
@@ -239,6 +245,8 @@ class _HomePageState extends State<HomePage> {
           _likeCounts[p.id] = p.likeCount;
           _commentCounts[p.id] = p.comment;
           if (p.isLiked) _likedIds.add(p.id);
+          // เคลียร์ flag เพื่อให้ไอเท็มใหม่ถูกเช็คแบบ lazy ได้
+          _checkedLikeIds.remove(p.id);
         }
       });
       // Enrich just the appended items
@@ -353,16 +361,53 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _ensureLikeState(Post p) async {
+
+    if (_liking.contains(p.id)) return;
+
+    if (_checkedLikeIds.contains(p.id)) return;
+    _checkedLikeIds.add(p.id);
+    try {
+      final fresh = await _db.getPostByIdFiber(p.id);
+      if (!mounted) return;
+
+      // ป้องกันเลขถอยหลัง: เอาค่าที่ “มากกว่า”
+      final prevLikes = _likeCounts[p.id] ?? p.likeCount;
+      final safeLikes = (fresh.likeCount <= 0 && prevLikes > 0)
+          ? prevLikes
+          : fresh.likeCount;
+
+      final prevComments = _commentCounts[p.id] ?? p.comment;
+      final safeComments = (fresh.comment <= 0 && prevComments > 0)
+          ? prevComments
+          : fresh.comment;
+
+      setState(() {
+        if (fresh.isLiked) {
+          _likedIds.add(p.id);
+        } else {
+          _likedIds.remove(p.id);
+        }
+        _likeCounts[p.id] = safeLikes;
+        _commentCounts[p.id] = safeComments;
+      });
+    } catch (_) {
+      _checkedLikeIds.remove(p.id); // ให้ลองใหม่ได้
+    }
+  }
+
   // ---------- Like/Comment actions (use API with optimistic UI) ----------
   void _toggleLike(Post p) async {
-    if (_liking.contains(p.id)) return; // in-flight guard
+    if (_liking.contains(p.id)) return;
     _liking.add(p.id);
-    final prevLiked = _likedIds.contains(p.id);
-    final prevCount = _likeCounts[p.id] ?? p.likeCount;
 
-    // optimistic toggle
+    final wasLiked = _likedIds.contains(p.id);
+    final base = _likeCounts[p.id] ?? p.likeCount;
+    final prevCount = (base <= 0 && p.likeCount > 0) ? p.likeCount : base;
+
+    // 1) Optimistic update
     setState(() {
-      if (prevLiked) {
+      if (wasLiked) {
         _likedIds.remove(p.id);
         _likeCounts[p.id] = math.max(0, prevCount - 1);
       } else {
@@ -373,23 +418,50 @@ class _HomePageState extends State<HomePage> {
 
     try {
       final r = await _db.toggleLike(targetId: p.id, targetType: 'post');
+
+      // 2) Reconcile ค่าที่ backend ส่งกลับ (กันเคส backend ส่ง delta=1)
+      final optimisticNow = _likeCounts[p.id] ?? (wasLiked ? prevCount - 1 : prevCount + 1);
+      final serverVal = r.likeCount;
+
+      // ถ้า serverVal ดูไม่น่าใช่ “ยอดรวม” (เช่น 0/1) และแตกต่างจาก optimistic มาก
+      // ให้ fallback เป็นค่าที่คำนวณจากสถานะ liked ของ response แทน
+      int reconciled;
+      if (serverVal >= 0) {
+        final looksLikeDelta = serverVal <= 2 && (optimisticNow - serverVal).abs() > 2 && prevCount >= 2;
+        if (looksLikeDelta) {
+          reconciled = wasLiked ? math.max(0, prevCount - 1) : prevCount + 1;
+        } else {
+          reconciled = serverVal;
+        }
+      } else {
+        reconciled = optimisticNow;
+      }
+
       setState(() {
         if (r.liked) {
           _likedIds.add(p.id);
         } else {
           _likedIds.remove(p.id);
         }
-        _likeCounts[p.id] = r.likeCount;
+        _likeCounts[p.id] = reconciled;
+
+        // เปิดให้ lazy refresh ทำงานอีกครั้ง แล้วดึงค่าจริงมาทับเพื่อความชัวร์
+        _checkedLikeIds.remove(p.id);
       });
+
+      // 3) ดึงค่าจริงหลังเซิร์ฟเวอร์อัพเดตแล้ว (ซิงก์เป็น 19 แน่นอน)
+      _ensureLikeState(p);
+
     } catch (_) {
-      // rollback on failure
+      // rollback
       setState(() {
-        if (prevLiked) {
+        if (wasLiked) {
           _likedIds.add(p.id);
+          _likeCounts[p.id] = prevCount;
         } else {
           _likedIds.remove(p.id);
+          _likeCounts[p.id] = prevCount;
         }
-        _likeCounts[p.id] = prevCount;
       });
       _showSnack('Failed to update like');
     } finally {
@@ -397,12 +469,54 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _openComments(Post p) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => PostPage(post: p)),
+  // HomePage.dart
+  Future<void> _openComments(Post p) async {
+    // สร้างอ็อบเจ็กต์ Post ที่ sync กับ state ปัจจุบันในหน้า Home
+    final synced = Post(
+      id: p.id,
+      userId: p.userId,
+      profilePic: p.profilePic,
+      username: p.username,
+      category: p.category,
+      message: p.message,
+      likeCount: _likeCounts[p.id] ?? p.likeCount,   // ใช้ค่าปัจจุบัน
+      comment: _commentCounts[p.id] ?? p.comment,    // ใช้ค่าปัจจุบัน
+      isLiked: _likedIds.contains(p.id),             // ใช้ค่าปัจจุบัน
+      authorRoles: p.authorRoles,
+      visibilityRoles: p.visibilityRoles,
+      timeStamp: p.timeStamp,
+      picture: p.picture,
+      video: p.video,
+      images: p.images,
+      videos: p.videos,
     );
+
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => PostPage(post: synced)),
+    );
+
+    if (!mounted || result == null) return;
+    try {
+      final m = result as Map<String, dynamic>;
+      if ((m['postId'] ?? '') == p.id) {
+        setState(() {
+          final liked = (m['liked'] == true);
+          final likeCount = (m['likeCount'] as int?) ?? (_likeCounts[p.id] ?? p.likeCount);
+          final commentCount = (m['commentCount'] as int?) ?? (_commentCounts[p.id] ?? p.comment);
+
+          if (liked) _likedIds.add(p.id); else _likedIds.remove(p.id);
+          _likeCounts[p.id] = likeCount;
+          _commentCounts[p.id] = commentCount;
+
+          _checkedLikeIds.remove(p.id); // ให้ lazy refresh ได้อีก
+        });
+      }
+    } catch (_) {
+      // ignore
+    }
   }
+
 
   // ---------- UI ----------
   void _showSnack(String msg) {
@@ -721,6 +835,9 @@ class _HomePageState extends State<HomePage> {
           final liked = _likedIds.contains(p.id);
           final likes = _likeCounts[p.id] ?? p.likeCount;
           final comments = _commentCounts[p.id] ?? p.comment;
+
+          // ✅ เช็คสถานะจริงจาก /posts/:id แบบ lazy เมื่อการ์ดถูกสร้าง
+          WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLikeState(p));
 
           return PostCard(
             post: p,

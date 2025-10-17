@@ -1,4 +1,4 @@
-// lib/pages/post_page.dart
+// lib/pages/post_detail.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_app/components/app_colors.dart';
 import 'package:flutter_app/components/post_card.dart';
@@ -37,10 +37,21 @@ class _PostPageState extends State<PostPage> {
   bool _likingPost = false; // in-flight guard for post like
   final Set<String> _likingCommentIds = {}; // in-flight guard for comment likes
 
+  // ✅ track ว่าเรารีเฟรชสถานะจาก /posts/:id แล้วหรือยัง
+  bool _initialRefreshed = false;
+
+  // ✅ anti-race: เพิ่ม epoch และ flag ว่าผู้ใช้เคยกดหัวใจแล้ว
+  int _likeEpoch = 0;               // เพิ่มทุกครั้งที่มี action like/unlike ในหน้า
+  bool _userTouchedLike = false;    // true หลังผู้ใช้กดหัวใจครั้งแรก
+
   @override
   void initState() {
     super.initState();
     _liked = widget.post.isLiked;
+    _likeCount = widget.post.likeCount;
+    _commentCount = widget.post.comment;
+
+    _refreshPostLikeState(); // ✅ ดึงสถานะจริงของโพสต์จาก backend (มี guard)
     _loadComments();
   }
 
@@ -50,6 +61,27 @@ class _PostPageState extends State<PostPage> {
     _focus.dispose();
     _listController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshPostLikeState() async {
+    // จด epoch ตอนเริ่ม เพื่อกันผลลัพธ์ล้าสมัย
+    final startedAt = _likeEpoch;
+    try {
+      final fresh = await _db.getPostByIdFiber(widget.post.id);
+      if (!mounted) return;
+
+      // ถ้าระหว่างรอ ผู้ใช้กดหัวใจไปแล้ว หรือ epoch เปลี่ยน → อย่าทับค่า optimistic
+      if (_userTouchedLike || startedAt != _likeEpoch) return;
+
+      setState(() {
+        _liked = fresh.isLiked;
+        _likeCount = fresh.likeCount;
+        _commentCount = fresh.comment;
+        _initialRefreshed = true;
+      });
+    } catch (_) {
+      // ignore silently
+    }
   }
 
   Future<void> _loadComments() async {
@@ -147,61 +179,114 @@ class _PostPageState extends State<PostPage> {
     }
   }
 
-  void _toggleLike() {
+  void _toggleLike() async {
     if (_likingPost) return;
-    _likingPost = true;
-    final prevLiked = _liked;
-    final prevCount = _likeCount;
     setState(() {
-      _liked = !prevLiked;
-      _likeCount = prevLiked ? (prevCount - 1).clamp(0, 1 << 30) : prevCount + 1;
+      _likingPost = true;
+      _userTouchedLike = true;   // ผู้ใช้เริ่มแตะ like แล้ว
     });
-    _db.toggleLike(targetId: widget.post.id, targetType: 'post').then((r) {
-      if (!mounted) return;
+
+    final currentEpoch = ++_likeEpoch; // bump ก่อนยิง request (ผูก response กับ epoch นี้)
+    final wasLiked = _liked;
+    final prevCount = _likeCount;
+
+    // ✅ Optimistic
+    setState(() {
+      _liked = !wasLiked;
+      _likeCount = wasLiked ? (prevCount - 1).clamp(0, 1 << 30) : prevCount + 1;
+    });
+
+    try {
+      final r = await _db.toggleLike(targetId: widget.post.id, targetType: 'post');
+
+      // ถ้าระหว่างรอ มีการกด like รอบใหม่ (epoch เปลี่ยน) → response นี้ล้าสมัย ไม่ต้อง apply
+      if (!mounted || currentEpoch != _likeEpoch) return;
+
+      // ✅ Reconcile กันเคส backend ส่ง delta (0/1) มา
+      final optimisticNow = _likeCount; // หลังจาก optimistic แล้ว
+      final serverVal = r.likeCount;
+
+      int reconciled;
+      final looksLikeDelta =
+          serverVal <= 2 && (optimisticNow - serverVal).abs() > 2 && prevCount >= 2;
+
+      if (serverVal < 0) {
+        reconciled = optimisticNow;
+      } else if (looksLikeDelta) {
+        reconciled = optimisticNow;
+      } else {
+        reconciled = serverVal;
+      }
+
       setState(() {
         _liked = r.liked;
-        _likeCount = r.likeCount;
+        _likeCount = reconciled;
       });
-    }).catchError((_) {
+
+      // ไม่ต้องรีเฟรชทันทีเพื่อลดโอกาสโดนทับ (มีปุ่มย้อนกลับ sync ค่าให้ Home อยู่แล้ว)
+      // ถ้าต้องการรีเช็คจริง ๆ ให้ทำเมื่อผู้ใช้กลับหน้าเดิมหรือดึงเพื่อรีเฟรช
+      // _refreshPostLikeState();
+
+    } catch (_) {
       if (!mounted) return;
+      // rollback
       setState(() {
-        _liked = prevLiked;
+        _liked = wasLiked;
         _likeCount = prevCount;
       });
       _showSnack('อัปเดตไลค์ไม่สำเร็จ');
-    }).whenComplete(() {
-      _likingPost = false;
-    });
+    } finally {
+      if (mounted) setState(() => _likingPost = false);
+    }
   }
 
-  // ---- NEW: toggle like ของ "คอมเมนต์" ----
+  // ----  toggle like คอมเมนต์ ----
   Future<void> _toggleCommentLike(int index) async {
     final item = _comments[index];
     final key = item.id ?? item.localId ?? '#$index';
     if (_likingCommentIds.contains(key)) return;
     _likingCommentIds.add(key);
-    final prevLiked = item.liked;
+
+    final wasLiked = item.liked;
     final prevCount = item.likeCount;
 
-    // ถ้ายังไม่มี id จริง (คอมเมนต์เพิ่งส่ง) จะไม่เรียก API แต่ให้ toggle ได้ในจอ
+    // ✅ Optimistic
     setState(() {
-      item.liked = !item.liked;
-      final newCount = prevLiked ? (prevCount - 1) : (prevCount + 1);
-      item.likeCount = newCount < 0 ? 0 : newCount;
+      item.liked = !wasLiked;
+      item.likeCount = wasLiked ? (prevCount - 1) : (prevCount + 1);
+      if (item.likeCount < 0) item.likeCount = 0;
     });
 
     try {
       if (item.id != null) {
         final r = await _db.toggleLike(targetId: item.id!, targetType: 'comment');
+
+        // ✅ Reconcile กันเคส delta
+        final optimisticNow = item.likeCount;
+        final serverVal = r.likeCount;
+        final looksLikeDelta =
+            serverVal <= 2 && (optimisticNow - serverVal).abs() > 2 && prevCount >= 2;
+
+        int reconciled;
+        if (serverVal < 0) {
+          reconciled = optimisticNow;
+        } else if (looksLikeDelta) {
+          reconciled = optimisticNow;
+        } else {
+          reconciled = serverVal;
+        }
+
+        if (!mounted) return;
         setState(() {
           item.liked = r.liked;
-          item.likeCount = r.likeCount;
+          item.likeCount = reconciled < 0 ? 0 : reconciled;
         });
       }
-    } catch (e) {
-      // rollback เมื่อ error
+    } catch (_) {
+      if (!mounted) return;
+      // rollback
       setState(() {
-        item.liked = prevLiked;
+        item.liked = wasLiked;
         item.likeCount = prevCount;
       });
       _showSnack('กดไลค์คอมเมนต์ไม่สำเร็จ');
@@ -227,159 +312,173 @@ class _PostPageState extends State<PostPage> {
     m?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  // ✅ ส่งสถานะล่าสุดกลับหน้า Home เมื่อผู้ใช้กดย้อนกลับ
+  Future<bool> _onWillPop() async {
+    Navigator.of(context).pop({
+      'postId': widget.post.id,
+      'liked': _liked,
+      'likeCount': _likeCount,
+      'commentCount': _commentCount,
+    });
+    return false; // เรา pop เองแล้ว
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).padding.bottom;
 
     // การ์ดโพสต์ (ใช้ PostCard เดิม)
-  final postCard = PostCard(
-    post: widget.post,
-    isLiked: _liked,
-    likeCount: _likeCount,
-    commentCount: _commentCount,
-    onToggleLike: _toggleLike,
-    onCommentTap: _focusCommentField,
-    onCardTap: () {}, // ไม่ต้องทำอะไรในหน้ารายละเอียด
-    onHashtagTap: (tag) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => HashtagFeedPage(hashtag: tag)),
-      );
-    },
-    onAvatarTap: () {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ProfilePage(
-            userId: widget.post.userId.isNotEmpty ? widget.post.userId : null,
-            initialUsername: widget.post.username,
-            initialAvatarUrl: widget.post.profilePic,
-          ),
-        ),
-      );
-    },
-  );
-
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: Colors.black87),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        centerTitle: true,
-        title: const _KucomTitle(),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              controller: _listController,
-              padding: const EdgeInsets.only(bottom: 12),
-              children: [
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: postCard,
-                ),
-
-                // --- Comments header ---
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.forum_outlined, size: 18, color: Colors.black87),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Comments ($_commentCount)',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // --- Comments list ---
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_comments.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Opacity(
-                      opacity: 0.7,
-                      child: Column(
-                        children: const [
-                          Icon(Icons.chat_bubble_outline, size: 36, color: Colors.black45),
-                          SizedBox(height: 8),
-                          Text('ยังไม่มีคอมเมนต์ ลองพิมพ์คอมเมนต์แรกดูสิ'),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  ..._comments.asMap().entries.map((e) {
-                    final i = e.key;
-                    final c = e.value;
-                    return _CommentTile(
-                      item: c,
-                      onToggleLike: () => _toggleCommentLike(i),
-                    );
-                  }).toList(),
-                const SizedBox(height: 80), // เผื่อพื้นที่ให้ input bar
-              ],
+    final postCard = PostCard(
+      post: widget.post,
+      isLiked: _liked,
+      likeCount: _likeCount,
+      commentCount: _commentCount,
+      onToggleLike: _toggleLike,
+      onCommentTap: _focusCommentField,
+      onCardTap: () {}, // ไม่ต้องทำอะไรในหน้ารายละเอียด
+      onHashtagTap: (tag) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => HashtagFeedPage(hashtag: tag)),
+        );
+      },
+      onAvatarTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProfilePage(
+              userId: widget.post.userId.isNotEmpty ? widget.post.userId : null,
+              initialUsername: widget.post.username,
+              initialAvatarUrl: widget.post.profilePic,
             ),
           ),
+        );
+      },
+    );
 
-          // --- Input bar (ส่งคอมเมนต์) ---
-          Container(
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + bottomInset),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Colors.black12)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Row(
+    return WillPopScope(
+      onWillPop: _onWillPop, // ✅ wrap เพื่อส่งค่ากลับ
+      child: Scaffold(
+        backgroundColor: AppColors.bg,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: Colors.black87),
+            onPressed: () => _onWillPop(),
+          ),
+          centerTitle: true,
+          title: const _KucomTitle(),
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                controller: _listController,
+                padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  const Icon(Icons.add_comment_outlined, size: 20, color: Colors.black54),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focus,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _submitComment(),
-                      decoration: const InputDecoration(
-                        hintText: 'เขียนคอมเมนต์…',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        filled: true,
-                        fillColor: Color(0xFFF0F0F0),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide.none,
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: postCard,
+                  ),
+
+                  // --- Comments header ---
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.forum_outlined, size: 18, color: Colors.black87),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Comments ($_commentCount)',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // --- Comments list ---
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_comments.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Opacity(
+                        opacity: 0.7,
+                        child: Column(
+                          children: const [
+                            Icon(Icons.chat_bubble_outline, size: 36, color: Colors.black45),
+                            SizedBox(height: 8),
+                            Text('ยังไม่มีคอมเมนต์ ลองพิมพ์คอมเมนต์แรกดูสิ'),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    onPressed: _sending ? null : _submitComment,
-                    icon: _sending
-                        ? const SizedBox(
-                            width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send_rounded, size: 22, color: AppColors.sage),
-                    splashRadius: 22,
-                  ),
+                    )
+                  else
+                    ..._comments.asMap().entries.map((e) {
+                      final i = e.key;
+                      final c = e.value;
+                      return _CommentTile(
+                        item: c,
+                        onToggleLike: () => _toggleCommentLike(i),
+                      );
+                    }).toList(),
+                  const SizedBox(height: 80), // เผื่อพื้นที่ให้ input bar
                 ],
               ),
             ),
-          ),
-        ],
+
+            // --- Input bar (ส่งคอมเมนต์) ---
+            Container(
+              padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + bottomInset),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Colors.black12)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    const Icon(Icons.add_comment_outlined, size: 20, color: Colors.black54),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focus,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _submitComment(),
+                        decoration: const InputDecoration(
+                          hintText: 'เขียนคอมเมนต์…',
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          filled: true,
+                          fillColor: Color(0xFFF0F0F0),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      onPressed: _sending ? null : _submitComment,
+                      icon: _sending
+                          ? const SizedBox(
+                              width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send_rounded, size: 22, color: AppColors.sage),
+                      splashRadius: 22,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -462,7 +561,7 @@ class _CommentTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(item.text),
 
-                  // --- like row (NEW) ---
+                  // --- like row ---
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
