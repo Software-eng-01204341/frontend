@@ -126,7 +126,7 @@ class DatabaseService {
   }
 
   //http://127.0.0.1:8000/posts/post_id
-  //ได้โพสต์เดียวที่มี is_liked
+  //ได้โพสต์ที่มี is_liked
   Future<Post> getPostByIdFiber(String id) async {
     final uri = _buildUri('/posts/${Uri.encodeComponent(id)}', {});
     final res = await _get(uri, extra: const {'Accept': 'application/json'});
