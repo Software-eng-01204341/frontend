@@ -7,7 +7,7 @@ import 'package:flutter_app/services/auth_service.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'dart:typed_data';
-
+import 'dart:convert';
 /// ประเภทสื่อ
 enum _MediaKind { image, video }
 
@@ -21,7 +21,7 @@ class _MediaItem {
 /// แกลเลอรีสื่อ (ภาพ/วิดีโอ) แบบสไลด์ + จุดบอกตำแหน่ง
 class _MediaGallery extends StatefulWidget {
   final List<_MediaItem> items;
-  const _MediaGallery({required this.items, super.key});
+  const _MediaGallery({required this.items});
 
   @override
   State<_MediaGallery> createState() => _MediaGalleryState();
@@ -691,6 +691,210 @@ class _Chip extends StatelessWidget {
         text,
         style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.deepGreen),
       ),
+    );
+  }
+}
+/// Wrapper ครอบ PostCard เดิม ให้มี state ในตัว + ยิง API like + นำทางไปหน้าโพสเดี่ยว
+class PostCardSmart extends StatefulWidget {
+  final models.Post post;
+
+  /// ถ้าจะ override ค่าเริ่มต้นจาก model ก็ส่งมาได้ (ไม่ส่งจะพยายามอ่านจาก post)
+  final bool? initialLiked;
+  final int? initialLikeCount;
+  final int? initialCommentCount;
+
+  /// ใช้ถ้าอยากเปลี่ยนปลายทาง route เอง (ถ้าไม่ส่งจะลอง '/post' -> '/post/detail' -> '/posts/detail')
+  final List<String>? detailRouteCandidates;
+
+  const PostCardSmart({
+    super.key,
+    required this.post,
+    this.initialLiked,
+    this.initialLikeCount,
+    this.initialCommentCount,
+    this.detailRouteCandidates,
+  });
+
+  @override
+  State<PostCardSmart> createState() => _PostCardSmartState();
+}
+
+class _PostCardSmartState extends State<PostCardSmart> {
+  late bool _liked;
+  late int _likes;
+  late int _comments;
+  bool _liking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _liked = widget.initialLiked ?? _readBool(widget.post, ['liked', 'isLiked', 'hasLiked']) ?? false;
+    _likes = widget.initialLikeCount ?? _readInt(widget.post, ['likesCount', 'likes', 'likeCount']) ?? 0;
+    _comments =
+        widget.initialCommentCount ?? _readInt(widget.post, ['commentsCount', 'comments', 'commentCount']) ?? 0;
+  }
+
+  // -------------------- navigation --------------------
+  Future<void> _openDetail() async {
+    final id = _postId;
+    if (id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Post id not found')));
+      return;
+    }
+    final args = {'postId': id, 'id': id, 'post': widget.post};
+
+    final candidates = widget.detailRouteCandidates ??
+        <String>[
+          '/post',
+          '/post/detail',
+          '/posts/detail',
+        ];
+
+    for (final name in candidates) {
+      try {
+        if (!mounted) return;
+        await Navigator.of(context).pushNamed(name, arguments: args);
+        return;
+      } catch (_) {
+        // try next
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Post detail route not found')));
+  }
+
+  // -------------------- like --------------------
+  Future<void> _toggleLike() async {
+    if (_liking) return;
+    final id = _postId;
+    if (id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cannot like: post id not found')));
+      return;
+    }
+
+    setState(() {
+      _liking = true;
+      _liked = !_liked; // optimistic
+      _likes += _liked ? 1 : -1;
+      if (_likes < 0) _likes = 0;
+    });
+
+    final base = AuthService.I.apiBase.endsWith('/')
+        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
+        : AuthService.I.apiBase;
+    final headers = AuthService.I.headers(extra: const {'Accept': 'application/json'});
+
+    final candidates = <Uri>[
+      Uri.parse('$base/posts/$id/like'),
+      Uri.parse('$base/posts/$id/toggle-like'),
+      Uri.parse('$base/post/$id/like'),
+      Uri.parse('$base/posts/$id?action=like'),
+      Uri.parse('$base/posts/$id?action=toggle_like'),
+      Uri.parse('$base/posts/$id/reactions/like'),
+    ];
+
+    bool ok = false;
+    for (final uri in candidates) {
+      try {
+        final r = await http.post(uri, headers: headers).timeout(const Duration(seconds: 10));
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          ok = true;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    if (!ok) {
+      // rollback
+      setState(() {
+        _liked = !_liked;
+        _likes += _liked ? 1 : -1;
+        if (_likes < 0) _likes = 0;
+        _liking = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Like failed')));
+      return;
+    }
+    setState(() => _liking = false);
+  }
+
+  // -------------------- helpers (non-invasive) --------------------
+  String? get _postId {
+    final cands = <String?>[
+      _readString(widget.post, ['id']),
+      _readString(widget.post, ['_id']),
+      _readString(widget.post, ['oid']),
+      _readString(widget.post, ['postId', 'post_id']),
+    ];
+    return cands.firstWhere((e) => e != null && e.trim().isNotEmpty, orElse: () => null);
+  }
+
+  Map<String, dynamic> _postToMap(models.Post p) {
+    try {
+      final dynamic tj = (p as dynamic).toJson?.call();
+      if (tj is Map<String, dynamic>) return tj;
+    } catch (_) {}
+    return jsonDecode(jsonEncode(p)) as Map<String, dynamic>;
+  }
+
+  String? _readString(models.Post p, List<String> keys) {
+    try {
+      final m = _postToMap(p);
+      for (final k in keys) {
+        final v = m[k];
+        if (v == null) continue;
+        final s = v.toString();
+        if (s.isNotEmpty && s != 'null') return s;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  int? _readInt(models.Post p, List<String> keys) {
+    try {
+      final m = _postToMap(p);
+      for (final k in keys) {
+        final v = m[k];
+        if (v is int) return v;
+        if (v is num) return v.toInt();
+        if (v is String) {
+          final parsed = int.tryParse(v);
+          if (parsed != null) return parsed;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  bool? _readBool(models.Post p, List<String> keys) {
+    try {
+      final m = _postToMap(p);
+      for (final k in keys) {
+        final v = m[k];
+        if (v is bool) return v;
+        if (v is num) return v != 0;
+        if (v is String) {
+          final s = v.toLowerCase();
+          if (s == 'true' || s == '1') return true;
+          if (s == 'false' || s == '0') return false;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PostCard(
+      post: widget.post,
+      isLiked: _liked,
+      likeCount: _likes,
+      commentCount: _comments,
+      onToggleLike: _liking ? null : _toggleLike,
+      onCommentTap: _openDetail,
+      onCardTap: _openDetail,
+      // onAvatarTap / onHashtagTap ใช้ของเดิม (ถ้าจะต่อเพิ่ม ส่ง callback จากภายนอกแทน)
     );
   }
 }
