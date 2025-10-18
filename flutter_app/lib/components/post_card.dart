@@ -8,17 +8,14 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 
-/// ประเภทสื่อ
 enum _MediaKind { image, video }
 
-/// item เดียวในแกลเลอรี
 class _MediaItem {
   final _MediaKind kind;
   final String src;
   const _MediaItem(this.kind, this.src);
 }
 
-/// แกลเลอรีสื่อ (ภาพ/วิดีโอ) แบบสไลด์ + จุดบอกตำแหน่ง
 class _MediaGallery extends StatefulWidget {
   final List<_MediaItem> items;
   const _MediaGallery({required this.items, super.key});
@@ -30,6 +27,7 @@ class _MediaGallery extends StatefulWidget {
 class _MediaGalleryState extends State<_MediaGallery> {
   final _controller = PageController();
   int _index = 0;
+
   String _abs(String u) {
     final s = u.trim();
     if (s.startsWith('http://') || s.startsWith('https://')) return s;
@@ -42,6 +40,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
       context: context,
       barrierColor: Colors.black87,
       builder: (_) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.of(context).maybePop(),
         child: Stack(
           children: [
@@ -86,7 +85,6 @@ class _MediaGalleryState extends State<_MediaGallery> {
   @override
   Widget build(BuildContext context) {
     if (widget.items.length == 1) {
-      // Keep single-media height consistent with multi-media (16:9)
       return AspectRatio(
         aspectRatio: 16 / 9,
         child: ClipRRect(
@@ -135,19 +133,22 @@ class _MediaGalleryState extends State<_MediaGallery> {
       final isAsset = it.src.startsWith('assets/');
       if (isAsset) {
         return GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => _showImageOverlay(it.src),
+          onLongPress: () => _showImageOverlay(it.src),
           child: Container(color: Colors.black12, child: Image.asset(it.src, fit: BoxFit.cover)),
         );
       }
       return GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => _showImageOverlay(it.src),
+        onLongPress: () => _showImageOverlay(it.src),
         child: Container(
           color: Colors.black12,
           child: _SmartImage(url: _abs(it.src), fit: BoxFit.cover),
         ),
       );
     } else {
-      // วิดีโอ: แสดง thumbnail (first frame) + play overlay; เปิด player เมื่อกด
       return _VideoThumb(
         url: _abs(it.src),
         onTap: () => _showVideoOverlay(it.src),
@@ -181,7 +182,6 @@ class _VideoThumbState extends State<_VideoThumb> {
     _c.initialize().then((_) {
       if (!mounted) return;
       setState(() => _init = true);
-      // Do not autoplay; keep paused to show first frame
     }).catchError((_) {
       if (!mounted) return;
       setState(() => _err = true);
@@ -219,23 +219,21 @@ class _VideoThumbState extends State<_VideoThumb> {
         fit: StackFit.expand,
         children: [
           content,
-          // Gradient + play icon overlay
           Positioned.fill(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
+            child: Center(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: widget.onTap,
                 child: Container(
+                  width: 92,
+                  height: 92,
                   decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [Color(0x33000000), Color(0x00000000)],
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [Color(0x55000000), Color(0x11000000)],
                     ),
                   ),
-                  child: const Center(
-                    child: Icon(Icons.play_circle_fill, size: 56, color: Colors.white),
-                  ),
+                  child: const Icon(Icons.play_circle_fill, size: 56, color: Colors.white),
                 ),
               ),
             ),
@@ -246,7 +244,6 @@ class _VideoThumbState extends State<_VideoThumb> {
   }
 }
 
-// ======= Simple video overlay using video_player =======
 class _VideoOverlay extends StatefulWidget {
   final String url;
   const _VideoOverlay({required this.url});
@@ -262,7 +259,6 @@ class _VideoOverlayState extends State<_VideoOverlay> {
   @override
   void initState() {
     super.initState();
-    // Build headers with Authorization if token exists; some sources require it
     final headers = AuthService.I.headers(extra: const {
       'User-Agent': 'Mozilla/5.0',
       'Accept': 'video/*,application/octet-stream,*/*',
@@ -294,72 +290,75 @@ class _VideoOverlayState extends State<_VideoOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Center(
-          child: AspectRatio(
-            aspectRatio: _init && _controller.value.aspectRatio > 0
-                ? _controller.value.aspectRatio
-                : 16 / 9,
-            child: _init
-                ? VideoPlayer(_controller)
-                : (_error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            'Cannot play video\n${_error}',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(context).maybePop(),
+      child: Stack(
+        children: [
+          Center(
+            child: AspectRatio(
+              aspectRatio: _init && _controller.value.aspectRatio > 0
+                  ? _controller.value.aspectRatio
+                  : 16 / 9,
+              child: _init
+                  ? VideoPlayer(_controller)
+                  : (_error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              'Cannot play video\n${_error}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
                           ),
-                        ),
-                      )
-                    : const Center(child: CircularProgressIndicator(color: Colors.white))),
+                        )
+                      : const Center(child: CircularProgressIndicator(color: Colors.white))),
+            ),
           ),
-        ),
-        Positioned(
-          right: 12,
-          top: 12,
-          child: IconButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close, color: Colors.white, size: 28),
+          Positioned(
+            right: 12,
+            top: 12,
+            child: IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.close, color: Colors.white, size: 28),
+            ),
           ),
-        ),
-        Positioned(
-          bottom: 24,
-          left: 0,
-          right: 0,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                onPressed: () {
-                  if (_controller.value.isPlaying) {
-                    _controller.pause();
-                  } else {
-                    _controller.play();
-                  }
-                  setState(() {});
-                },
-                icon: Icon(
-                  _controller.value.isPlaying ? Icons.pause_circle : Icons.play_circle,
-                  color: Colors.white,
-                  size: 42,
-                ),
-              )
-            ],
+          Positioned(
+            bottom: 24,
+            left: 0,
+            right: 0,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  onPressed: () {
+                    if (_controller.value.isPlaying) {
+                      _controller.pause();
+                    } else {
+                      _controller.play();
+                    }
+                    setState(() {});
+                  },
+                  icon: Icon(
+                    _controller.value.isPlaying ? Icons.pause_circle : Icons.play_circle,
+                    color: Colors.white,
+                    size: 42,
+                  ),
+                )
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-// ======= SmartImage: resilient image loader with fallbacks =======
 class _SmartImage extends StatefulWidget {
   final String url;
   final BoxFit fit;
-  final bool darkBg; // change error icon color
+  final bool darkBg;
   const _SmartImage({required this.url, this.fit = BoxFit.cover, this.darkBg = false});
 
   @override
@@ -369,7 +368,7 @@ class _SmartImage extends StatefulWidget {
 class _SmartImageState extends State<_SmartImage> {
   Uint8List? _bytes;
   bool _triedBytes = false;
-  String? _mimeType; // e.g., image/jpeg, image/svg+xml
+  String? _mimeType;
 
   bool get _isSvg => widget.url.toLowerCase().trim().endsWith('.svg');
 
@@ -378,7 +377,6 @@ class _SmartImageState extends State<_SmartImage> {
     _triedBytes = true;
     try {
       if (widget.url.startsWith('data:')) {
-        // data URI: data:[<mediatype>][;base64],<data>
         final data = UriData.fromString(widget.url);
         if (mounted) {
           setState(() {
@@ -405,7 +403,6 @@ class _SmartImageState extends State<_SmartImage> {
   @override
   Widget build(BuildContext context) {
     if (_isSvg) {
-      // SVG: let flutter_svg handle; it supports network with headers
       return SvgPicture.network(
         widget.url,
         headers: const {'User-Agent': 'Mozilla/5.0'},
@@ -414,14 +411,12 @@ class _SmartImageState extends State<_SmartImage> {
       );
     }
     if (_bytes != null) {
-      // If bytes come from network, honor MIME type
       if ((_mimeType ?? '').contains('svg')) {
         return SvgPicture.memory(_bytes!, fit: widget.fit);
       }
       if (_mimeType == null || _mimeType!.startsWith('image') || _mimeType == 'application/octet-stream') {
         return Image.memory(_bytes!, fit: widget.fit);
       }
-      // Not an image → show fallback icon
       return Center(
         child: Icon(Icons.broken_image, size: 40, color: widget.darkBg ? Colors.white70 : Colors.black45),
       );
@@ -431,7 +426,6 @@ class _SmartImageState extends State<_SmartImage> {
       headers: const {'User-Agent': 'Mozilla/5.0'},
       fit: widget.fit,
       errorBuilder: (_, __, ___) {
-        // Fallback: fetch via http client (handles some hotlink protections)
         _loadBytes();
         return Center(
           child: Icon(Icons.broken_image, size: 40, color: widget.darkBg ? Colors.white70 : Colors.black45),
@@ -441,18 +435,16 @@ class _SmartImageState extends State<_SmartImage> {
   }
 }
 
-/// การ์ดโพสต์แบบ presentational (ไม่เก็บ state เอง)
 class PostCard extends StatelessWidget {
   final models.Post post;
 
-  // สถานะ/ตัวเลข + callback (ให้หน้าที่เรียกเป็นคนจัดการ)
   final bool isLiked;
   final int likeCount;
   final int commentCount;
   final VoidCallback? onToggleLike;
   final VoidCallback? onCommentTap;
 
-  // การคลิกอื่น ๆ
+  // แตะส่วนที่เหลือของการ์ด = เข้าโพสต์
   final VoidCallback? onCardTap;
   final VoidCallback? onAvatarTap;
   final void Function(String hashtag)? onHashtagTap;
@@ -482,9 +474,7 @@ class PostCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final avatar = _safeAvatar(post.profilePic);
 
-    // สร้างรายการสื่อ (รูป/วิดีโอ)
     final media = <_MediaItem>[];
-    // Use full lists if available
     if (post.images.isNotEmpty || post.videos.isNotEmpty) {
       media.addAll(post.images.map((u) => _MediaItem(_MediaKind.image, u)));
       media.addAll(post.videos.map((u) => _MediaItem(_MediaKind.video, u)));
@@ -502,126 +492,113 @@ class PostCard extends StatelessWidget {
         color: const Color.fromARGB(255, 254, 254, 251),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.black12),
-        boxShadow: const [
-          BoxShadow(blurRadius: 10, color: Color(0x11000000), offset: Offset(0, 4)),
-        ],
+        boxShadow: const [BoxShadow(blurRadius: 10, color: Color(0x11000000), offset: Offset(0, 4))],
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header: avatar + name + chips
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: onAvatarTap,
-                  child: CircleAvatar(
-                    radius: 18,
-                    backgroundImage: avatar,
-                    child: avatar == null
-                        ? const Icon(Icons.person, size: 18, color: Colors.black54)
-                        : null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: onCardTap, // แตะพื้นที่ว่าง/ข้อความ = เข้าโพสต์
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onAvatarTap,
+                    child: CircleAvatar(
+                      radius: 18,
+                      backgroundImage: avatar,
+                      child: avatar == null
+                          ? const Icon(Icons.person, size: 18, color: Colors.black54)
+                          : null,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      GestureDetector(
-                        onTap: onAvatarTap,
-                        child: Text(
-                          post.username,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.deepGreen,
-                            decoration: TextDecoration.underline,
-                            decorationStyle: TextDecorationStyle.dotted,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onAvatarTap,
+                          child: Text(
+                            post.username,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepGreen,
+                              decoration: TextDecoration.underline,
+                              decorationStyle: TextDecorationStyle.dotted,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      if (post.authorRoles.isNotEmpty) ...[
                         const SizedBox(height: 2),
-                        Text(
-                          'Post as: ${post.authorRoles.first}',
-                          style: const TextStyle(fontSize: 11, color: Colors.black54),
-                        ),
+                        if (post.authorRoles.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text('Post as: ${post.authorRoles.first}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                        ],
+                        const SizedBox(height: 6),
+                        if (post.category.isNotEmpty)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [ _Chip(text: post.category) ],
+                          ),
                       ],
-                      const SizedBox(height: 6),
-                      if (post.category.isNotEmpty)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _Chip(text: post.category),
-                          ],
-                        ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
 
-            const SizedBox(height: 10),
-
-            // ข้อความ (ทำ hashtag ให้คลิกได้)
-            if (post.message.isNotEmpty) _buildMessageWithHashtags(context, post.message),
-
-            // แกลเลอรีสื่อ (ถ้ามี)
-            if (media.isNotEmpty) ...[
               const SizedBox(height: 10),
-              _MediaGallery(items: media),
-            ],
 
-            const SizedBox(height: 10),
+              // Message (ไม่ต้องซ้อน GestureDetector แล้ว)
+              if (post.message.isNotEmpty)
+                _buildMessageWithHashtags(context, post.message),
 
-            // Footer: วันเวลา + like/comment (ปุ่มทำงานจริง)
-            Row(
-              children: [
-                Text(
-                  _formatDate(post.timeStamp),
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-                const Spacer(),
-
-                // Like
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onToggleLike,
-                  icon: Icon(
-                    isLiked ? Icons.favorite : Icons.favorite_border,
-                    size: 18,
-                    color: isLiked ? Colors.redAccent : Colors.black87,
-                  ),
-                ),
-                Text('$likeCount', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-
-                const SizedBox(width: 8),
-
-                // Comment
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onCommentTap,
-                  icon: const Icon(Icons.mode_comment_outlined, size: 18, color: Colors.black87),
-                ),
-                Text('$commentCount', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              // Media (แตะรูป=overlay / วิดีโอ=overlay)
+              if (media.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _MediaGallery(items: media),
               ],
-            ),
-          ],
+
+              const SizedBox(height: 10),
+
+              // Footer
+              Row(
+                children: [
+                  Text(
+                    _formatDate(post.timeStamp),
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onToggleLike,
+                    icon: Icon(
+                      isLiked ? Icons.favorite : Icons.favorite_border,
+                      size: 18,
+                      color: isLiked ? Colors.redAccent : Colors.black87,
+                    ),
+                  ),
+                  Text('$likeCount', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onCommentTap,
+                    icon: const Icon(Icons.mode_comment_outlined, size: 18, color: Colors.black87),
+                  ),
+                  Text('$commentCount', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                ],
+              )
+            ],
+          ),
         ),
       ),
     );
-
-    if (onCardTap != null) {
-      card = InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onCardTap,
-        child: card,
-      );
-    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -634,7 +611,6 @@ class PostCard extends StatelessWidget {
       '${dt.month.toString().padLeft(2, '0')}/'
       '${dt.year}';
 
-  // ----- Helpers: clickable hashtags in message -----
   Widget _buildMessageWithHashtags(BuildContext context, String text) {
     final baseStyle = const TextStyle(fontSize: 13, height: 1.35, color: Colors.black87);
     final spans = _buildHashtagSpans(context, text, baseStyle);
@@ -642,7 +618,6 @@ class PostCard extends StatelessWidget {
   }
 
   List<InlineSpan> _buildHashtagSpans(BuildContext context, String text, TextStyle baseStyle) {
-    // Simple hashtag regex (alnum + underscore). Adjust if you support other scripts.
     final re = RegExp(r"#[A-Za-z0-9_]+", multiLine: true);
     final spans = <InlineSpan>[];
     int idx = 0;
@@ -663,9 +638,7 @@ class PostCard extends StatelessWidget {
           ),
           recognizer: TapGestureRecognizer()
             ..onTap = () {
-              if (onHashtagTap != null) {
-                onHashtagTap!(tag);
-              }
+              if (onHashtagTap != null) onHashtagTap!(tag);
             },
         ),
       );
