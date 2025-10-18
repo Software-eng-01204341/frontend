@@ -242,13 +242,21 @@ class _CreateEventPageState extends State<CreateEventPage> {
                               leading: Checkbox(
                                 value: selected,
                                 onChanged: (_) => setS(() {
-                                  if (selected) temp.remove(path); else temp.add(path);
+                                  if (selected) {
+                                    temp.remove(path);
+                                  } else {
+                                    temp.add(path);
+                                  }
                                 }),
                               ),
                               title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                               subtitle: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
                               onTap: () => setS(() {
-                                if (selected) temp.remove(path); else temp.add(path);
+                                if (selected) {
+                                  temp.remove(path);
+                                } else {
+                                  temp.add(path);
+                                }
                               }),
                             );
                           },
@@ -433,7 +441,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
         for (final m in _manageableOrgs) {
           if ((m['org_path'] ?? '') == orgPath) { nodeId = (m['node_id'] ?? m['id'] ?? m['_id'])?.toString(); break; }
         }
-        if (nodeId == null || nodeId!.isEmpty) {
+        if (nodeId == null || nodeId.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Organizer node_id not found; reload Manageable Orgs')));
           return;
         }
@@ -448,7 +456,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
           }
         }
         posKey ??= (myMems.isNotEmpty ? (myMems.first['position_key']?.toString()) : null);
-        if (posKey == null || posKey!.isEmpty) {
+        if (posKey == null || posKey.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No eligible role found to post as organizer')));
           return;
         }
@@ -585,7 +593,7 @@ class _CreateEventPageState extends State<CreateEventPage> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               isExpanded: true,
-              value: _selectedOrganizerPath,
+              initialValue: _selectedOrganizerPath,
               hint: const Text('Select organizer org unit'),
               menuMaxHeight: 320,
               items: _manageableOrgs.map((m) {

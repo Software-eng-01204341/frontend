@@ -723,7 +723,6 @@ class _ExpandableText extends StatefulWidget {
   final TextStyle? textStyle;
   const _ExpandableText({
     required this.text,
-    this.trimLines = 3,
     this.textStyle,
   });
 

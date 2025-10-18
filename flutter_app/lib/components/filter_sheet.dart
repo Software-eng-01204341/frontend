@@ -78,9 +78,9 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
   final Map<String, bool> _deptOpenByFaculty = {};
 
   // expand state for long lists
-  bool _expandClubs = false;
-  bool _expandCategories = false;
-  bool _expandRolesOthers = false;
+  final bool _expandClubs = false;
+  final bool _expandCategories = false;
+  final bool _expandRolesOthers = false;
   static const int _showLimit = 10;
 
   // data future

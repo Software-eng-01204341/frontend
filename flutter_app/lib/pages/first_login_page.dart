@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import '../components/app_colors.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});

@@ -3,8 +3,6 @@ import '../home_page.dart';
 import '../explore/explore_page.dart';
 import '../event/events_page.dart';
 import 'club_page.dart';
-import 'profile_page.dart';
-import '../../components/bottom_nav.dart';
 import '../../services/database_service.dart';
 import '../../models/user.dart' as model;
 
@@ -52,7 +50,7 @@ class _RoleTextStyles {
 }
 
 class _RolePageState extends State<RolePage> {
-  int _selectedIndex = -1; // not highlighting any tab
+  final int _selectedIndex = -1; // not highlighting any tab
   final _db = DatabaseService();
 
   Future<void> _goBackToPrevious() async {

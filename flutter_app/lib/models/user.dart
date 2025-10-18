@@ -26,7 +26,7 @@ class UserProfile {
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> j) {
-    int? _toInt(dynamic v) {
+    int? toInt(dynamic v) {
       if (v is int) return v;
       if (v is String) return int.tryParse(v);
       if (v is double) return v.toInt();
@@ -34,7 +34,7 @@ class UserProfile {
     }
 
     return UserProfile(
-      id: _toInt(j['id'] ?? j['seqID'] ?? j['SeqID']),
+      id: toInt(j['id'] ?? j['seqID'] ?? j['SeqID']),
       oid: (j['_id']?.toString()),
       firstName: (j['firstName'] ?? j['firstname'])?.toString(),
       lastName: (j['lastName'] ?? j['lastname'])?.toString(),

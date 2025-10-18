@@ -6,9 +6,9 @@ import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 
 class ProfileApi {
-  static String _myUsername = 'user123';
+  static final String _myUsername = 'user123';
   static String _myPhoneNumber = '0123456789';
-  static List<String> _myRoles = ['นิสิตวิศวกรรมศาสตร์', 'สมาชิกชมรม CPSK'];
+  static final List<String> _myRoles = ['นิสิตวิศวกรรมศาสตร์', 'สมาชิกชมรม CPSK'];
 
   static final List<String> _availableRoles = [
     'นิสิตวิศวกรรมศาสตร์',
@@ -258,7 +258,7 @@ class _MakePostPageState extends State<MakePostPage> {
         }
       }
       for (final it in list) {
-        if (it is Map<String, dynamic>) walk(it);
+        walk(it);
       }
       if (mounted) setState(() => _orgNodesFlat = flat);
     } catch (_) {
@@ -299,8 +299,8 @@ class _MakePostPageState extends State<MakePostPage> {
 
     final Set<String> selected = {...current};
 
-    final TextEditingController _roleSearchCtrl = TextEditingController();
-    String _roleQuery = '';
+    final TextEditingController roleSearchCtrl = TextEditingController();
+    String roleQuery = '';
 
     await showModalBottomSheet<void>(
       context: context,
@@ -331,12 +331,12 @@ class _MakePostPageState extends State<MakePostPage> {
               ),
               child: StatefulBuilder(
                 builder: (ctx, setSB) {
-                  final filtered = _roleQuery.isEmpty
+                  final filtered = roleQuery.isEmpty
                       ? all
                       : all
                           .where((r) => r
                               .toLowerCase()
-                              .contains(_roleQuery.toLowerCase()))
+                              .contains(roleQuery.toLowerCase()))
                           .toList();
 
                   return Column(
@@ -388,8 +388,8 @@ class _MakePostPageState extends State<MakePostPage> {
 
                       // search box
                       TextField(
-                        controller: _roleSearchCtrl,
-                        onChanged: (v) => setSB(() => _roleQuery = v),
+                        controller: roleSearchCtrl,
+                        onChanged: (v) => setSB(() => roleQuery = v),
                         decoration: InputDecoration(
                           hintText: 'ค้นหาบทบาท...',
                           prefixIcon: const Icon(Icons.search_rounded),
@@ -538,8 +538,8 @@ class _MakePostPageState extends State<MakePostPage> {
     // Work on a copy of selected IDs
     final Set<String> selected = <String>{..._selectedCategories};
 
-    final TextEditingController _catSearchCtrl = TextEditingController();
-    String _catQuery = '';
+    final TextEditingController catSearchCtrl = TextEditingController();
+    String catQuery = '';
 
     await showModalBottomSheet<void>(
       context: context,
@@ -570,11 +570,11 @@ class _MakePostPageState extends State<MakePostPage> {
               ),
               child: StatefulBuilder(
                 builder: (ctx, setSB) {
-                  final filtered = _catQuery.isEmpty
+                  final filtered = catQuery.isEmpty
                       ? all
                       : all.where((m) {
                           final name = (m['name'] ?? m['short'] ?? '').toString();
-                          return name.toLowerCase().contains(_catQuery.toLowerCase());
+                          return name.toLowerCase().contains(catQuery.toLowerCase());
                         }).toList();
 
                   return Column(
@@ -619,8 +619,8 @@ class _MakePostPageState extends State<MakePostPage> {
                         ],
                       ),
                       TextField(
-                        controller: _catSearchCtrl,
-                        onChanged: (v) => setSB(() => _catQuery = v),
+                        controller: catSearchCtrl,
+                        onChanged: (v) => setSB(() => catQuery = v),
                         decoration: InputDecoration(
                           hintText: 'ค้นหาหมวดหมู่...',
                           prefixIcon: const Icon(Icons.search_rounded),
@@ -1280,7 +1280,11 @@ class _MakePostPageState extends State<MakePostPage> {
                             final on = sel.contains(path);
                             return InkWell(
                               onTap: () => setSB(() {
-                                if (on) sel.remove(path); else sel.add(path);
+                                if (on) {
+                                  sel.remove(path);
+                                } else {
+                                  sel.add(path);
+                                }
                               }),
                               borderRadius: BorderRadius.circular(10),
                               child: Container(

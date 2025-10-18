@@ -8,7 +8,6 @@ import '../../models/event.dart';
 import '../../components/filter_sheet.dart';
 import 'event_details_page.dart';
 import 'create_event_page.dart';
-import 'request_page.dart';
 import 'manage_participants_page.dart';
 import '../../services/database_service.dart';
 
@@ -59,28 +58,32 @@ class _EventsPageState extends State<EventsPage> {
         final d = await db.getEventDetailFiber(e.id);
         final jp = d['current_participation'];
         final cp = d['max_participation'];
-        if (jp is int) joined = jp; else if (jp != null) joined = int.tryParse('$jp') ?? 0;
-        if (cp is int) capacity = cp; else if (cp != null) capacity = int.tryParse('$cp') ?? capacity;
+        if (jp is int) {
+          joined = jp;
+        } else if (jp != null) joined = int.tryParse('$jp') ?? 0;
+        if (cp is int) {
+          capacity = cp;
+        } else if (cp != null) capacity = int.tryParse('$cp') ?? capacity;
 
         // Build multi-day details from schedules if available
         final raw = d['schedules'];
         if (raw is List && raw.isNotEmpty) {
-          DateTime? _parse(dynamic v) {
+          DateTime? parse(dynamic v) {
             if (v == null) return null;
             if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
             final s = v.toString();
             return DateTime.tryParse(s);
           }
-          String? _str(dynamic v) => v == null ? null : v.toString();
+          String? str(dynamic v) => v?.toString();
 
           final items = <EventDayDetail>[];
           for (final s in raw) {
             if (s is! Map) continue;
-            final start = _parse(s['time_start']) ?? _parse(s['start']) ?? _parse(s['date']) ?? e.startTime;
-            final end = _parse(s['time_end']) ?? _parse(s['end']) ?? (start.add(const Duration(hours: 1)));
-            final date = _parse(s['date']) ?? start;
-            final loc = _str(s['location']) ?? e.location;
-            final desc = _str(s['description']) ?? e.description;
+            final start = parse(s['time_start']) ?? parse(s['start']) ?? parse(s['date']) ?? e.startTime;
+            final end = parse(s['time_end']) ?? parse(s['end']) ?? (start.add(const Duration(hours: 1)));
+            final date = parse(s['date']) ?? start;
+            final loc = str(s['location']) ?? e.location;
+            final desc = str(s['description']) ?? e.description;
             items.add(EventDayDetail(
               date: DateTime(date.year, date.month, date.day),
               startTime: start,

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../components/app_colors.dart';
 import '../components/bottom_nav.dart';
 import 'home_page.dart';
-import 'explore/explore_page.dart';
 import 'createpost/make_post.dart';      // ใช้กับปุ่มกลาง (updated)
 import 'event/events_page.dart';
 import 'explore/explore_tab_shell.dart';

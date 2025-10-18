@@ -8,7 +8,6 @@ import '../shared/paging.dart';
 import '../models/post.dart';
 import '../models/comment.dart';
 import '../models/event.dart';
-import '../models/user.dart';
 import '../models/trend.dart';
 
 class DatabaseService {
@@ -434,7 +433,7 @@ class DatabaseService {
       }
       final id = '${orgPath ?? ''}::${posKey ?? ''}';
       final label = (posDisplay != null && posDisplay.isNotEmpty && orgShort.isNotEmpty)
-          ? '${posDisplay} • ${orgShort}'
+          ? '$posDisplay • $orgShort'
           : (posDisplay ?? posKey ?? '');
       return {
         '_id': id,
@@ -613,15 +612,15 @@ class DatabaseService {
       throw const HttpException('Unexpected response shape for /event');
     }
 
-    DateTime? _parseTime(dynamic v) {
+    DateTime? parseTime(dynamic v) {
       if (v == null) return null;
       if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
       final s = v.toString();
       return DateTime.tryParse(s);
     }
 
-    String? _str(dynamic v) => v == null ? null : v.toString();
-    bool _looksImage(String url) =>
+    String? str(dynamic v) => v?.toString();
+    bool looksImage(String url) =>
         RegExp(r"\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?", caseSensitive: false).hasMatch(url);
 
     final items = <AppEvent>[];
@@ -637,9 +636,9 @@ class DatabaseService {
       String? loc;
       if (schedules.isNotEmpty) {
         final s0 = schedules.first;
-        start = _parseTime(s0['time_start']) ?? start;
-        end = _parseTime(s0['time_end']);
-        loc = _str(s0['location']);
+        start = parseTime(s0['time_start']) ?? start;
+        end = parseTime(s0['time_end']);
+        loc = str(s0['location']);
       }
 
       final postedAs = (ev['posted_as'] as Map?)?.cast<String, dynamic>();
@@ -658,22 +657,22 @@ class DatabaseService {
             if (m == null) continue;
             final s = m.toString().trim();
             if (s.isEmpty) continue;
-            if (_looksImage(s)) { imageUrl = s; break; }
+            if (looksImage(s)) { imageUrl = s; break; }
           }
         }
       }
 
       items.add(AppEvent(
-        id: _str(ev['id']) ?? _str(ev['_id']) ?? '',
-        title: _str(ev['topic']) ?? _str(ev['title']) ?? '(untitled)',
-        description: _str(ev['description']),
+        id: str(ev['id']) ?? str(ev['_id']) ?? '',
+        title: str(ev['topic']) ?? str(ev['title']) ?? '(untitled)',
+        description: str(ev['description']),
         category: null,
         role: postedLabel, // show organizer role/tag on card chips
         location: loc,
         startTime: start,
         endTime: end,
         imageUrl: imageUrl,
-        organizer: _str(ev['org_of_content']),
+        organizer: str(ev['org_of_content']),
         isFree: null,
         likeCount: null,
         capacity: int.tryParse('${ev['max_participation']}'),

@@ -251,7 +251,7 @@ class EventQaApiDataSource implements QaDataSource {
       final ansText = m['answerText']?.toString();
       final answered = ansText != null && ansText.isNotEmpty;
       final answers = answered
-          ? [QaAnswer(id: 'a_$id', author: organizerName, text: ansText!, time: ts)]
+          ? [QaAnswer(id: 'a_$id', author: organizerName, text: ansText, time: ts)]
           : const <QaAnswer>[];
       return QaQuestion(id: id, author: 'Anonymous', text: txt, time: ts, answered: answered, answers: answers);
     }).toList(growable: false);
@@ -269,7 +269,7 @@ class EventQaApiDataSource implements QaDataSource {
     final answers = answered
         ? [
             QaAnswer(
-              id: 'a_${id}',
+              id: 'a_$id',
               author: organizerName,
               text: ans,
               time: ts,
@@ -295,7 +295,7 @@ class EventQaApiDataSource implements QaDataSource {
     final ts = DateTime.tryParse(tsStr) ?? DateTime.now();
     final author = organizerName;
     final ansText = (res['answerText'] ?? text).toString();
-    return QaAnswer(id: 'a_${id}', author: author, text: ansText, time: ts);
+    return QaAnswer(id: 'a_$id', author: author, text: ansText, time: ts);
   }
 }
 
@@ -360,7 +360,7 @@ class _QaPageState extends State<QaPage> {
         setState(() => _canAnswer = false);
         return;
       }
-      final eid = (_ds as EventQaApiDataSource).eventId;
+      final eid = (_ds).eventId;
       await AuthService.I.init();
       // Fetch my profile to get _id
       final me = await DatabaseService().getMeFiber();

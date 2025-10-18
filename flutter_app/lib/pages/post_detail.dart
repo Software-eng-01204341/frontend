@@ -328,7 +328,7 @@ class _PostPageState extends State<PostPage> {
                       item: c,
                       onToggleLike: () => _toggleCommentLike(i),
                     );
-                  }).toList(),
+                  }),
                 const SizedBox(height: 80), // เผื่อพื้นที่ให้ input bar
               ],
             ),
@@ -543,7 +543,6 @@ class _CommentItem {
     required this.avatar,
     required this.text,
     required this.createdAt,
-    this.localId,
     this.likeCount = 0,
     this.liked = false,
   });

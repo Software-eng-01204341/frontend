@@ -41,10 +41,10 @@ class _HomePageState extends State<HomePage> {
   String? _firstName;
 
   // Filters (structure preserved)
-  String _query = '';
+  final String _query = '';
   final Set<String> _chipIds = <String>{};
-  String? _categoryId = 'all';
-  String? _roleId = 'any';
+  final String _categoryId = 'all';
+  final String _roleId = 'any';
 
   final _scroll = ScrollController();
   // Page indicator for events slider

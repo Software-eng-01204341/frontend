@@ -24,7 +24,7 @@ class _ExplorePageState extends State<ExplorePage> {
   bool _fetchingMore = false;
   String? _error;
 
-  String _location = 'ประเทศไทย';
+  final String _location = 'ประเทศไทย';
   final String _category = 'all';
   String? _nextCursor;
 

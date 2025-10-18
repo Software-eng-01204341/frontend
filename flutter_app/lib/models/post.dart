@@ -97,7 +97,7 @@ class Post {
     final dateRaw        = j['created_at'] ?? j['timestamp'] ?? j['time_stamp'] ?? j['Date'];
 
     // posted_as -> derive label for display if available
-    String? _postedAsLabel() {
+    String? postedAsLabel() {
       final pa = j['posted_as'];
       if (pa is Map<String, dynamic>) {
         final lbl = (pa['label'] ?? pa['tag'])?.toString();
@@ -118,7 +118,7 @@ class Post {
       if (tags is List && tags.isNotEmpty) return tags.first.toString();
       return null;
     }
-    final postedAs = _postedAsLabel();
+    final postedAs = postedAsLabel();
 
     // ✅ Read explicit single media fields only (avoid mixing with generic 'media')
     final pictureSingle = _readMediaFirst(j, ['picture', 'image', 'photo']);
@@ -133,8 +133,9 @@ class Post {
         if (m == null) continue;
         final s = m.toString().trim();
         if (s.isEmpty) continue;
-        if (_looksImage(s)) imgs.add(s);
-        else if (_looksVideo(s)) vids.add(s);
+        if (_looksImage(s)) {
+          imgs.add(s);
+        } else if (_looksVideo(s)) vids.add(s);
       }
     }
     // Fallback to single fields if lists are empty

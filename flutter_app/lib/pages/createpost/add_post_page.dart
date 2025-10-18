@@ -213,7 +213,7 @@ class _AddPostPageState extends State<AddPostPage> {
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
-                    value: _selectedMembershipId ?? 'self',
+                    initialValue: _selectedMembershipId ?? 'self',
                     items: [
                       const DropdownMenuItem<String>(value: 'self', child: Text('Myself')),
                       ...data.memberships.map((m) {
@@ -238,7 +238,7 @@ class _AddPostPageState extends State<AddPostPage> {
                   if (_access == 'org') ...[
                     DropdownButtonFormField<String>(
                       isExpanded: true,
-                      value: _selectedOrgPath,
+                      initialValue: _selectedOrgPath,
                       items: data.orgOptions
                           .map((o) => DropdownMenuItem<String>(value: o['path']!, child: Text(o['label']!)))
                           .toList(),

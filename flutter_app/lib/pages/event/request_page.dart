@@ -335,7 +335,7 @@ class _RequestPageState extends State<RequestPage> {
         backgroundColor: _bg,
         iconTheme: const IconThemeData(color: Colors.black87),
         title: Text(
-          'คำขอเข้าร่วม (${_pendingCount} คน)',
+          'คำขอเข้าร่วม ($_pendingCount คน)',
           style: const TextStyle(
             color: _textPrimary,
             fontWeight: FontWeight.w800,
@@ -811,8 +811,8 @@ class _BarButton extends StatelessWidget {
           );
 
     return filled
-        ? ElevatedButton(onPressed: onPressed, style: style as ButtonStyle, child: child)
-        : OutlinedButton(onPressed: onPressed, style: style as ButtonStyle, child: child);
+        ? ElevatedButton(onPressed: onPressed, style: style, child: child)
+        : OutlinedButton(onPressed: onPressed, style: style, child: child);
   }
 }
 

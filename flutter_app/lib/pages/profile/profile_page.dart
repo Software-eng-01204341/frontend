@@ -1,10 +1,9 @@
-/// lib/pages/profile_page.dart
+// lib/pages/profile_page.dart
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
-import '../../components/bottom_nav.dart';
 import '../app_shell.dart';
 import '../login/auth_gate.dart';
 
@@ -18,6 +17,14 @@ import '../../components/post_card.dart';
 import 'package:flutter_app/pages/profile/allergies.dart';
 import 'package:flutter_app/pages/profile/role_page.dart';
 import 'package:flutter_app/pages/post_detail.dart';
+
+/// --- Small POJO for robust author matching ---
+class _AuthorTriplet {
+  final String? id;
+  final String? email;
+  final String? username;
+  const _AuthorTriplet({this.id, this.email, this.username});
+}
 
 class ProfilePage extends StatefulWidget {
   final String? userId;
@@ -78,6 +85,642 @@ class _ProfilePageState extends State<ProfilePage> {
   final Set<String> _liked = {};
   final Map<String, int> _likeCounts = {};
   final Map<String, int> _commentCounts = {};
+
+  // ===== Pagination / performance knobs =====
+  static const int _pageLimit = 50;       // ต่อหน้า
+  static const int _maxPages = 6;         // ดึงไม่เกิน 6 หน้า (≈ 300 โพสต์)
+  static const int _hardCapItems = 300;   // เก็บรวมไม่เกินนี้เพื่อความเร็ว
+
+  // ---------- HTTP helpers ----------
+  Uri _withQuery(Uri base, Map<String, String?> add) {
+    final q = Map<String, String>.from(base.queryParameters);
+    add.forEach((k, v) {
+      if (v == null) return;
+      q[k] = v;
+    });
+    return base.replace(queryParameters: q);
+  }
+
+  dynamic _jsonDecodeSafe(String body) {
+    try { return jsonDecode(body); } catch (_) { return null; }
+  }
+
+  Map<String, dynamic> _asMap(dynamic m) {
+    if (m is Map<String, dynamic>) return m;
+    if (m is Map) return Map<String, dynamic>.from(m);
+    return <String, dynamic>{};
+  }
+
+  // คืน list<map> จากโครงสร้าง JSON หลากหลายแบบ
+  List<Map<String, dynamic>> _extractListFromAny(dynamic v) {
+    if (v == null) return const [];
+    if (v is List) {
+      return v.whereType<Map>()
+              .map<Map<String, dynamic>>((m) => Map<String, dynamic>.from(m))
+              .toList();
+    }
+    if (v is Map) {
+      final mm = Map<String, dynamic>.from(v);
+      final keys = ['items','Items','data','posts','list','result','results','records'];
+      for (final k in keys) {
+        final arr = mm[k];
+        if (arr is List) {
+          return arr.whereType<Map>()
+                    .map<Map<String, dynamic>>((m) => Map<String, dynamic>.from(m))
+                    .toList();
+        }
+      }
+      final data = mm['data'];
+      if (data is Map) {
+        final dm = Map<String, dynamic>.from(data);
+        for (final k in keys) {
+          final arr = dm[k];
+          if (arr is List) {
+            return arr.whereType<Map>()
+                      .map<Map<String, dynamic>>((m) => Map<String, dynamic>.from(m))
+                      .toList();
+          }
+        }
+      }
+    }
+    return const [];
+  }
+
+  // หา next cursor/hasMore/page จาก response (รองรับ Map<dynamic, dynamic>)
+  String? _findNextCursor(Map m) {
+    final next = (m['next'] ?? m['nextCursor'] ?? m['cursorNext'] ?? m['cursor'] ?? m['pageToken'] ?? m['nextPage'])?.toString();
+    if (next != null && next.isNotEmpty) return next;
+    final links = m['links'];
+    if (links is Map) {
+      final n = links['next']?.toString();
+      if (n != null && n.isNotEmpty) return n;
+    }
+    return null;
+  }
+
+  bool _hasMoreFlag(Map m, int page, int? totalPages, List listChunk) {
+    final hm = m['hasMore'] ?? m['has_next'] ?? m['has_more'];
+    if (hm is bool) return hm;
+    if (totalPages != null && totalPages > 0) return page < totalPages;
+    if (listChunk.length < _pageLimit) return false;
+    return true;
+  }
+
+  /// ดึงข้อมูลหลายหน้า: รองรับ cursor / page / offset — เพิ่ม firstPageOnly เพื่อหยุดไว
+  Future<List<Map<String, dynamic>>> _getPagedRaw(
+    Uri base, { bool firstPageOnly = false }
+  ) async {
+    final headers = AuthService.I.headers(extra: const {'Accept': 'application/json'});
+    final all = <Map<String, dynamic>>[];
+    final seen = <String>{};
+
+    Future<bool> _ingestResponse(http.Response r) async {
+      if (r.statusCode != 200) return false;
+      final dynamic decoded = _jsonDecodeSafe(r.body);
+      if (decoded is! Map) return false;
+
+      final chunk = _extractListFromAny(decoded);
+      for (final m in chunk) {
+        final id = (m['_id'] ?? m['id'] ?? m['oid'])?.toString() ?? jsonEncode(m);
+        if (seen.add(id)) all.add(m);
+        if (all.length >= _hardCapItems) return false; // ถึงเพดานก็หยุด
+      }
+      return chunk.isNotEmpty;
+    }
+
+    // ---------- A) cursor-first ----------
+    {
+      String? cursor;
+      for (int i = 0; i < _maxPages; i++) {
+        final variants = <Uri>[
+          if (cursor == null) base else _withQuery(base, {'cursor': cursor}),
+          if (cursor != null) _withQuery(base, {'pageToken': cursor}),
+          if (cursor != null) _withQuery(base, {'next': cursor}),
+          if (cursor != null) _withQuery(base, {'nextCursor': cursor}),
+          if (cursor != null) _withQuery(base, {'nextPage': cursor}),
+        ];
+
+        bool progressed = false;
+        for (final u in variants) {
+          try {
+            final r = await http.get(u, headers: headers)
+                                .timeout(Duration(seconds: firstPageOnly ? 5 : 8));
+            final ok = await _ingestResponse(r);
+            if (!ok) continue;
+
+            final dynamic body = _jsonDecodeSafe(r.body);
+            int? totalPages;
+            if (body is Map) {
+              final rawTotal = (body['totalPages'] ?? body['total_pages'] ?? body['pageCount']);
+              totalPages = (rawTotal is int) ? rawTotal : int.tryParse(rawTotal?.toString() ?? '');
+            }
+
+            final next = (body is Map) ? _findNextCursor(body) : null;
+            progressed = true;
+            cursor = next;
+
+            if (firstPageOnly) return all; // ต้องการหน้าเดียวจริงๆ
+            if (all.length >= _hardCapItems) return all;
+
+            if (body is Map) {
+              if (next == null && !_hasMoreFlag(body, i + 1, totalPages, _extractListFromAny(body))) {
+                return all;
+              }
+            } else if (next == null) {
+              return all;
+            }
+            break;
+          } catch (_) {}
+        }
+        if (!progressed) break;
+      }
+    }
+
+    if (all.isNotEmpty || firstPageOnly) return all;
+
+    // ---------- B) page/limit ----------
+    for (final pageKey in ['page', 'pageNumber']) {
+      for (final limitKey in ['limit', 'per_page', 'pageSize', 'size']) {
+        for (final start in [1, 0]) {
+          for (int page = start; page - start < _maxPages; page++) {
+            final u = _withQuery(base, { pageKey: '$page', limitKey: '$_pageLimit', 'sort': 'createdAt:desc' });
+            try {
+              final r = await http.get(u, headers: headers).timeout(const Duration(seconds: 8));
+              final ok = await _ingestResponse(r);
+              if (!ok) break;
+            } catch (_) { break; }
+            if (all.length >= _hardCapItems) return all;
+          }
+          if (all.isNotEmpty) return all;
+        }
+      }
+    }
+
+    // ---------- C) offset/limit ----------
+    for (int i = 0; i < _maxPages; i++) {
+      final offset = i * _pageLimit;
+      final u = _withQuery(base, {'offset': '$offset', 'limit': '$_pageLimit', 'sort': 'createdAt:desc'});
+      try {
+        final r = await http.get(u, headers: headers).timeout(const Duration(seconds: 8));
+        final ok = await _ingestResponse(r);
+        if (!ok) break;
+      } catch (_) { break; }
+      if (all.length >= _hardCapItems) return all;
+    }
+
+    return all;
+  }
+
+  // ---------- Date helpers (sort newest) ----------
+  DateTime _parseAnyDate(dynamic v) {
+    if (v is String) {
+      try { return DateTime.parse(v); } catch (_) {}
+      final n = int.tryParse(v);
+      if (n != null) return _epochToDate(n);
+    }
+    if (v is int) return _epochToDate(v);
+    if (v is Map && v.containsKey(r'$date')) {
+      return _parseAnyDate(v[r'$date']);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  DateTime _epochToDate(int n) {
+    if (n > 1000000000000) return DateTime.fromMillisecondsSinceEpoch(n ~/ 1000); // micros
+    if (n > 10000000000)   return DateTime.fromMillisecondsSinceEpoch(n);        // millis
+    if (n < 10000000000)   return DateTime.fromMillisecondsSinceEpoch(n * 1000); // seconds
+    return DateTime.fromMillisecondsSinceEpoch(n);
+  }
+
+  DateTime _extractCreatedAt(Map<String, dynamic> m) {
+    final keys = [
+      'createdAt','created_at','created',
+      'timeStamp','timestamp',
+      'publishedAt','updatedAt','date',
+    ];
+    for (final k in keys) {
+      if (m.containsKey(k)) {
+        final dt = _parseAnyDate(m[k]);
+        if (dt.millisecondsSinceEpoch > 0) return dt;
+      }
+    }
+    final meta = m['meta'];
+    if (meta is Map) {
+      final mm = _asMap(meta);
+      for (final k in keys) {
+        if (mm.containsKey(k)) {
+          final dt = _parseAnyDate(mm[k]);
+          if (dt.millisecondsSinceEpoch > 0) return dt;
+        }
+      }
+    }
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  List<Map<String, dynamic>> _sortNewestFirst(List<Map<String, dynamic>> raw) {
+    final copy = [...raw];
+    copy.sort((a, b) => _extractCreatedAt(b).compareTo(_extractCreatedAt(a)));
+    return copy;
+  }
+
+  // ---------- Endpoint trust detectors ----------
+  bool _isTrustedMine(Uri u) {
+    final p = u.path.toLowerCase();
+    final q = u.queryParameters.map((k, v) => MapEntry(k.toLowerCase(), (v ?? '').toLowerCase()));
+    return p.contains('/me/') || p.endsWith('/me') || p.contains('/mine') || q['mine'] == 'true' || q['who'] == 'me';
+  }
+
+  bool _isTrustedUser(Uri u, String uid) {
+    final low = uid.toLowerCase();
+    final p = u.path.toLowerCase();
+    final qp = u.queryParameters.map((k, v) => MapEntry(k.toLowerCase(), (v ?? '').toLowerCase()));
+    if (p.contains('/$low')) return true;
+    for (final k in ['user','user_id','userid','author','author_id','authorid','who']) {
+      if (qp[k] == low) return true;
+    }
+    return false;
+  }
+
+  // ---------- Id extraction / author match ----------
+  // ตัวแปลง ObjectId แบบเร็ว ไม่ใช้ RegExp
+  String _stripObjectIdText(String s) {
+    // fast path: 24-hex ล้วน
+    if (s.length == 24) {
+      final u = s.codeUnits;
+      for (var k = 0; k < 24; k++) {
+        final c = u[k];
+        final isHex =
+            (c >= 48 && c <= 57)  || // 0-9
+            (c >= 65 && c <= 70)  || // A-F
+            (c >= 97 && c <= 102);   // a-f
+        if (!isHex) {
+          break;
+        }
+        if (k == 23) return s;
+      }
+    }
+
+    // slow path: หา ObjectId("...") หรือ ObjectId('...')
+    final idx = s.indexOf('ObjectId(');
+    if (idx == -1) return s;
+
+    final units = s.codeUnits;
+    final start = idx + 9; // 'ObjectId('.length
+    var i = start;
+
+    // ข้าม quote เปิดถ้ามี
+    if (i < units.length && (units[i] == 34 /*"*/ || units[i] == 39 /*'*/)) i++;
+
+    // เก็บช่วง [i, j) ที่เป็น hex 24 ตัว
+    var j = i;
+    var count = 0;
+    while (j < units.length && count < 24) {
+      final c = units[j];
+      final isHex =
+          (c >= 48 && c <= 57)  || // 0-9
+          (c >= 65 && c <= 70)  || // A-F
+          (c >= 97 && c <= 102);   // a-f
+      if (!isHex) break;
+      j++;
+      count++;
+    }
+
+    return (count == 24) ? s.substring(i, j) : s;
+  }
+
+  String? _stringId(dynamic v) {
+    if (v == null) return null;
+    if (v is String && v.isNotEmpty) return _stripObjectIdText(v);
+    if (v is num) return v.toString();
+    if (v is Map) {
+      final m = Map<String, dynamic>.from(v);
+      if (m.containsKey(r'$oid')) return m[r'$oid']?.toString();
+      if (m.containsKey('_id'))  return _stringId(m['_id']);
+      if (m.containsKey('id'))   return m['id']?.toString();
+      if (m.containsKey('oid'))  return m['oid']?.toString();
+    }
+    return null;
+  }
+
+  _AuthorTriplet _authorTripletFromMap(Map<String, dynamic> m) {
+    final authorRaw = m['author'] ?? m['user'] ?? m['owner'] ?? m['createdBy'] ?? m['postedBy'] ?? m['created_by'] ?? m['ownerBy'];
+    String? idNest, emailNest, userNest;
+
+    if (authorRaw is Map) {
+      final a = Map<String, dynamic>.from(authorRaw);
+      idNest = _stringId(a);
+      emailNest = (a['email'] ?? a['mail'])?.toString();
+      userNest  = (a['username'] ?? a['userName'] ?? a['name'] ?? a['handle'])?.toString();
+    } else if (authorRaw is String) {
+      idNest = _stripObjectIdText(authorRaw);
+      userNest = authorRaw;
+    }
+
+    final idFlat = _stringId(
+      m['authorId'] ?? m['author_id'] ?? m['userId'] ?? m['user_id'] ?? m['uid'] ??
+      m['ownerId']  ?? m['owner_id']  ?? m['createdById'] ?? m['created_by_id'] ?? m['postedById']
+    );
+
+    final emailFlat = (m['authorEmail'] ?? m['email'] ?? m['user_email'] ?? m['owner_email'])?.toString();
+    final userFlat  = (m['authorUsername'] ?? m['username'] ?? m['user_name'] ?? m['created_by_username'])?.toString();
+
+    final id = idFlat ?? idNest;
+    final email = emailFlat ?? emailNest;
+    final username = userFlat ?? userNest;
+
+    return _AuthorTriplet(id: id, email: email, username: username);
+  }
+
+  List<Map<String, dynamic>> _filterToMineRaw(
+    List<Map<String, dynamic>> raw, {
+    required String? myId,
+    required String? myEmail,
+    String? myUsername,
+  }) {
+    final lowId = myId?.toLowerCase();
+    final lowEmail = myEmail?.toLowerCase();
+    final lowUser = myUsername?.toLowerCase();
+
+    return raw.where((m) {
+      final a = _authorTripletFromMap(m);
+      final byId = lowId != null && (a.id?.toLowerCase() == lowId);
+      final byEmail = lowEmail != null && (a.email?.toLowerCase() == lowEmail);
+      final byUsername = lowUser != null && (a.username?.toLowerCase() == lowUser);
+      return byId || byEmail || byUsername;
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> _filterToSpecificUser(
+    List<Map<String, dynamic>> raw,
+    String uid, {
+    String? username,
+    String? email,
+  }) {
+    final lowUid = uid.toLowerCase();
+    final lowUser = username?.toLowerCase();
+    final lowEmail = email?.toLowerCase();
+
+    return raw.where((m) {
+      final a = _authorTripletFromMap(m);
+      final byId = (a.id?.toLowerCase() == lowUid);
+      final byEmail = lowEmail != null && (a.email?.toLowerCase() == lowEmail);
+      final byUsername = lowUser != null && (a.username?.toLowerCase() == lowUser);
+      return byId || byEmail || byUsername;
+    }).toList();
+  }
+
+  // ---------- UI / logic ----------
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    safeSetState(() { _loading = true; _error = null; });
+
+    try {
+      if (_isMine) {
+        final sp = await SharedPreferences.getInstance();
+        _usernameAlias = sp.getString(_kAliasKey) ?? widget.initialUsername;
+        _phoneNumber   = sp.getString(_kPhoneKey);
+        _avatarUrl     = sp.getString(_kAvatarUrlKey) ?? widget.initialAvatarUrl;
+      } else {
+        _usernameAlias = widget.initialUsername;
+        _avatarUrl     = widget.initialAvatarUrl;
+      }
+
+      UserProfile u;
+      if (widget.userId != null && widget.userId!.trim().isNotEmpty) {
+        final map = await _db.getUserByObjectIdFiber(widget.userId!.trim());
+        u = UserProfile.fromJson(map);
+      } else {
+        final map = await _db.getMeFiber();
+        u = UserProfile.fromJson(map);
+      }
+
+      safeSetState(() {
+        _user = u;
+        _loading = false;
+      });
+
+      await _loadPostsFor(u);
+    } catch (e) {
+      safeSetState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadPostsFor(UserProfile u) async {
+    safeSetState(() { _loadingPosts = true; _postsError = null; _posts.clear(); });
+
+    try {
+      List<models.Post> list;
+      if (_isMine) {
+        list = await _fetchMyPostsFast();
+      } else {
+        final uid = (u.oid ?? u.id?.toString() ?? '').trim();
+        list = await _fetchPostsByUserFast(uid);
+      }
+
+      if (!mounted) return;
+      safeSetState(() {
+        _posts.addAll(list);
+        _loadingPosts = false;
+      });
+
+      _primeCountsFromPosts(list);
+      safeSetState(() {});
+    } catch (e) {
+      safeSetState(() {
+        _postsError = e.toString();
+        _loadingPosts = false;
+      });
+    }
+  }
+
+  // ====== ดึง "เฉพาะโพสต์ของฉัน" — QUICK + FILTER ======
+  Future<List<models.Post>> _fetchMyPostsFast() async {
+    final base = AuthService.I.apiBase.endsWith('/')
+        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
+        : AuthService.I.apiBase;
+
+    final me = await _db.getMeFiber();
+    final String? myId       = _stringId(me['_id'] ?? me['id'] ?? me['oid']);
+    final String? myEmail    = (me['email'] ?? me['Email'])?.toString();
+    final String? myUsername = (me['username'] ?? me['userName'] ?? me['name'])?.toString();
+
+    if (myId == null || myId.isEmpty) return const <models.Post>[];
+
+    // QUICK PATH — ยิงเพจเดียวก่อน
+    final quickUris = <Uri>[
+      Uri.parse('$base/posts?user_id=$myId&limit=$_pageLimit&sort=-createdAt'),
+      Uri.parse('$base/posts?author_id=$myId&limit=$_pageLimit&sort=-createdAt'),
+      Uri.parse('$base/posts?authorId=$myId&limit=$_pageLimit&sort=-createdAt'),
+      Uri.parse('$base/posts?userId=$myId&limit=$_pageLimit&sort=-createdAt'),
+      Uri.parse('$base/posts?author=$myId&limit=$_pageLimit&sort=-createdAt'),
+      Uri.parse('$base/users/me/posts'),
+      Uri.parse('$base/posts/mine'),
+      Uri.parse('$base/posts?mine=true'),
+      Uri.parse('$base/posts?who=me'),
+    ];
+
+    for (final u in quickUris) {
+      try {
+        final raw = await _getPagedRaw(u, firstPageOnly: true);
+        if (raw.isEmpty) continue;
+        final filtered = _filterToMineRaw(raw, myId: myId, myEmail: myEmail, myUsername: myUsername);
+        if (filtered.isNotEmpty) {
+          final sorted = _sortNewestFirst(filtered);
+          return sorted.map((e) => models.Post.fromJson(e)).toList();
+        }
+      } catch (_) {}
+    }
+
+    // SLOWER FALLBACK — หลายเพจ/หลายพารามิเตอร์
+    final preferMine = <Uri>[
+      Uri.parse('$base/users/me/posts'),
+      Uri.parse('$base/users/my/posts'),
+      Uri.parse('$base/posts/mine'),
+      Uri.parse('$base/posts/me'),
+      Uri.parse('$base/my/posts'),
+      Uri.parse('$base/posts?mine=true'),
+      Uri.parse('$base/posts?who=me'),
+      Uri.parse('$base/posts?authorId=$myId'),
+      Uri.parse('$base/posts?author_id=$myId'),
+      Uri.parse('$base/posts?userId=$myId'),
+      Uri.parse('$base/posts?user_id=$myId'),
+      Uri.parse('$base/posts?author=$myId'),
+    ];
+
+    final collected = <Map<String, dynamic>>[];
+    final seen = <String>{};
+
+    Future<void> _collect(Uri u) async {
+      final candidates = <Uri>[
+        u,
+        _withQuery(u, {'sort': 'createdAt:desc'}),
+        _withQuery(u, {'order': 'desc'}),
+        _withQuery(u, {'sortBy': 'createdAt', 'order': 'desc'}),
+        _withQuery(u, {'sort': '-createdAt'}),
+      ];
+      for (final v in candidates) {
+        try {
+          final raw = await _getPagedRaw(v);
+          if (raw.isEmpty) continue;
+          final filtered = _filterToMineRaw(raw, myId: myId, myEmail: myEmail, myUsername: myUsername);
+          if (filtered.isEmpty) continue;
+
+          for (final m in filtered) {
+            final id = (m['_id'] ?? m['id'] ?? m['oid'])?.toString() ?? jsonEncode(m);
+            if (seen.add(id)) collected.add(m);
+            if (collected.length >= _hardCapItems) break;
+          }
+        } catch (_) {}
+        if (collected.length >= _hardCapItems) break;
+      }
+    }
+
+    for (final u in preferMine) {
+      await _collect(u);
+      if (collected.length >= _hardCapItems) break;
+    }
+
+    // เผื่อไม่เจออะไรเลย: ยิง /posts แล้วกรองเอง
+    if (collected.isEmpty) {
+      try {
+        final v = _withQuery(Uri.parse('$base/posts'), {'sort': 'createdAt:desc'});
+        final raw = await _getPagedRaw(v);
+        final mine = _filterToMineRaw(raw, myId: myId, myEmail: myEmail, myUsername: myUsername);
+        for (final m in mine) {
+          final id = (m['_id'] ?? m['id'] ?? m['oid'])?.toString() ?? jsonEncode(m);
+          if (seen.add(id)) collected.add(m);
+          if (collected.length >= _hardCapItems) break;
+        }
+      } catch (_) {}
+    }
+
+    if (collected.isEmpty) return const <models.Post>[];
+    final sorted = _sortNewestFirst(collected);
+    return sorted.map((e) => models.Post.fromJson(e)).toList();
+  }
+
+  // ====== ดึงโพสต์ของ user เป้าหมาย — FAST + FILTER ======
+  Future<List<models.Post>> _fetchPostsByUserFast(String userId) async {
+    final uid = userId.trim();
+    if (uid.isEmpty) return const <models.Post>[];
+
+    final base = AuthService.I.apiBase.endsWith('/')
+        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
+        : AuthService.I.apiBase;
+
+    final preferUser = <Uri>[
+      Uri.parse('$base/users/profile/${Uri.encodeComponent(uid)}/posts'),
+      Uri.parse('$base/users/${Uri.encodeComponent(uid)}/posts'),
+      Uri.parse('$base/posts/user/${Uri.encodeComponent(uid)}'),
+      Uri.parse('$base/posts?user=$uid'),
+      Uri.parse('$base/posts?user_id=$uid'),
+      Uri.parse('$base/posts?userId=$uid'),
+      Uri.parse('$base/posts?authorId=$uid'),
+      Uri.parse('$base/posts?author_id=$uid'),
+      Uri.parse('$base/posts?author=$uid'),
+      Uri.parse('$base/posts?who=$uid'),
+    ];
+
+    final collected = <Map<String, dynamic>>[];
+    final seen = <String>{};
+
+    Future<void> _collect(Uri u) async {
+      final candidates = <Uri>[
+        u,
+        _withQuery(u, {'sort': 'createdAt:desc'}),
+        _withQuery(u, {'order': 'desc'}),
+        _withQuery(u, {'sortBy': 'createdAt', 'order': 'desc'}),
+        _withQuery(u, {'sort': '-createdAt'}),
+      ];
+      for (final v in candidates) {
+        try {
+          final raw = await _getPagedRaw(v, firstPageOnly: true);
+          if (raw.isEmpty) continue;
+
+          final filtered = _filterToSpecificUser(raw, uid);
+          if (filtered.isEmpty) continue;
+
+          for (final m in filtered) {
+            final id = (m['_id'] ?? m['id'] ?? m['oid'])?.toString() ?? jsonEncode(m);
+            if (seen.add(id)) collected.add(m);
+            if (collected.length >= _hardCapItems) break;
+          }
+        } catch (_) {}
+        if (collected.length >= _hardCapItems) break;
+      }
+    }
+
+    for (final u in preferUser) {
+      await _collect(u);
+      if (collected.length >= _hardCapItems) break;
+    }
+
+    // Fallback: /posts + กรองเอง
+    if (collected.isEmpty) {
+      try {
+        final v = _withQuery(Uri.parse('$base/posts'), {'sort': 'createdAt:desc'});
+        final raw = await _getPagedRaw(v);
+        final filtered = _filterToSpecificUser(raw, uid);
+        for (final m in filtered) {
+          final id = (m['_id'] ?? m['id'] ?? m['oid'])?.toString() ?? jsonEncode(m);
+          if (seen.add(id)) collected.add(m);
+          if (collected.length >= _hardCapItems) break;
+        }
+      } catch (_) {}
+    }
+
+    if (collected.isEmpty) return const <models.Post>[];
+    final sorted = _sortNewestFirst(collected);
+    return sorted.map((e) => models.Post.fromJson(e)).toList();
+  }
 
   // ---------- helpers ----------
   void safeSetState(VoidCallback fn) {
@@ -190,243 +833,6 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    safeSetState(() { _loading = true; _error = null; });
-
-    try {
-      if (_isMine) {
-        final sp = await SharedPreferences.getInstance();
-        _usernameAlias = sp.getString(_kAliasKey) ?? widget.initialUsername;
-        _phoneNumber   = sp.getString(_kPhoneKey);
-        _avatarUrl     = sp.getString(_kAvatarUrlKey) ?? widget.initialAvatarUrl;
-      } else {
-        _usernameAlias = widget.initialUsername;
-        _avatarUrl     = widget.initialAvatarUrl;
-      }
-
-      UserProfile u;
-      if (widget.userId != null && widget.userId!.trim().isNotEmpty) {
-        final map = await _db.getUserByObjectIdFiber(widget.userId!.trim());
-        u = UserProfile.fromJson(map);
-      } else {
-        final map = await _db.getMeFiber();
-        u = UserProfile.fromJson(map);
-      }
-
-      safeSetState(() {
-        _user = u;
-        _loading = false;
-      });
-
-      await _loadPostsFor(u);
-    } catch (e) {
-      safeSetState(() {
-        _error = e.toString();
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _loadPostsFor(UserProfile u) async {
-    safeSetState(() { _loadingPosts = true; _postsError = null; _posts.clear(); });
-
-    try {
-      List<models.Post> list;
-      if (_isMine) {
-        list = await _fetchMyPostsDirect();
-      } else {
-        final uid = (u.oid ?? u.id?.toString() ?? '').trim();
-        list = await _fetchPostsByUserIdDirect(uid);
-      }
-
-      if (!mounted) return;
-      safeSetState(() {
-        _posts.addAll(list);
-        _loadingPosts = false;
-      });
-
-      _primeCountsFromPosts(list);
-      safeSetState(() {});
-    } catch (e) {
-      safeSetState(() {
-        _postsError = e.toString();
-        _loadingPosts = false;
-      });
-    }
-  }
-
-  Future<List<models.Post>> _fetchMyPostsDirect() async {
-    final base = AuthService.I.apiBase.endsWith('/')
-        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
-        : AuthService.I.apiBase;
-
-    final headers = AuthService.I.headers(extra: const {'Accept': 'application/json'});
-
-    final me = await _db.getMeFiber();
-    final myId = (me['_id'] ?? me['id'] ?? me['oid'])?.toString();
-    final myEmail = (me['email'] ?? me['Email'])?.toString();
-
-    final candidates = <Uri>[
-      Uri.parse('$base/posts/mine'),
-      Uri.parse('$base/posts/me'),
-      Uri.parse('$base/my/posts'),
-      Uri.parse('$base/users/me/posts'),
-      Uri.parse('$base/users/my/posts'),
-      Uri.parse('$base/posts?mine=true'),
-      Uri.parse('$base/posts?who=me'),
-    ];
-
-    for (final uri in candidates) {
-      try {
-        final r = await http.get(uri, headers: headers).timeout(const Duration(seconds: 12));
-        if (r.statusCode != 200) continue;
-
-        final raw = _extractRawList(r.body);
-        if (raw.isEmpty) continue;
-
-        final onlyMine = _filterToMineRaw(raw, myId: myId, myEmail: myEmail);
-        if (onlyMine.isNotEmpty) {
-          return onlyMine.map((e) => models.Post.fromJson(e)).toList();
-        }
-      } catch (_) {}
-    }
-
-    try {
-      final uri = Uri.parse('$base/posts?limit=100');
-      final r = await http.get(uri, headers: headers).timeout(const Duration(seconds: 12));
-      if (r.statusCode == 200) {
-        final raw = _extractRawList(r.body);
-        final mineRaw = _filterToMineRaw(raw, myId: myId, myEmail: myEmail);
-        return mineRaw.map((e) => models.Post.fromJson(e)).toList();
-      }
-    } catch (_) {}
-
-    return const <models.Post>[];
-  }
-
-  Future<List<models.Post>> _fetchPostsByUserIdDirect(String userId) async {
-    final uid = userId.trim();
-    if (uid.isEmpty) return const <models.Post>[];
-
-    final base = AuthService.I.apiBase.endsWith('/')
-        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
-        : AuthService.I.apiBase;
-
-    final headers = AuthService.I.headers(extra: const {'Accept': 'application/json'});
-
-    final candidates = <Uri>[
-      Uri.parse('$base/users/profile/${Uri.encodeComponent(uid)}/posts'),
-      Uri.parse('$base/users/${Uri.encodeComponent(uid)}/posts'),
-      Uri.parse('$base/posts/user/${Uri.encodeComponent(uid)}'),
-      Uri.parse('$base/posts?user=$uid'),
-      Uri.parse('$base/posts?user_id=$uid'),
-      Uri.parse('$base/posts?authorId=$uid'),
-      Uri.parse('$base/posts?author_id=$uid'),
-      Uri.parse('$base/posts?who=$uid'),
-    ];
-
-    for (final uri in candidates) {
-      try {
-        final r = await http.get(uri, headers: headers).timeout(const Duration(seconds: 12));
-        if (r.statusCode != 200) continue;
-        final parsed = _parsePostsAny(r.body);
-        if (parsed != null) return parsed;
-      } catch (_) {}
-    }
-    return const <models.Post>[];
-  }
-
-  List<Map<String, dynamic>> _filterToMineRaw(
-    List<Map<String, dynamic>> raw, {
-    required String? myId,
-    required String? myEmail,
-  }) {
-    if ((myId == null || myId.isEmpty) && (myEmail == null || myEmail.isEmpty)) {
-      return const <Map<String, dynamic>>[];
-    }
-
-    return raw.where((m) {
-      final author = (m['author'] ?? m['user'] ?? m['owner']) as Map<String, dynamic>?;
-      final authorIdFlat =
-          (m['authorId'] ?? m['author_id'] ?? m['userId'] ?? m['user_id'] ?? m['uid'])?.toString();
-      final authorIdNest = (author?['_id'] ?? author?['id'] ?? author?['oid'])?.toString();
-
-      final emailFlat = (m['authorEmail'] ?? m['email'] ?? m['user_email'])?.toString();
-      final emailNest = (author?['email'])?.toString();
-
-      final idMatch = myId != null && (authorIdFlat == myId || authorIdNest == myId);
-      final mailMatch = myEmail != null && (emailFlat == myEmail || emailNest == myEmail);
-
-      return idMatch || mailMatch;
-    }).toList();
-  }
-
-  List<Map<String, dynamic>> _extractRawList(String body) {
-    final txt = body.trim();
-    if (txt.isEmpty) return const <Map<String, dynamic>>[];
-    dynamic v;
-    try {
-      v = jsonDecode(txt);
-    } catch (_) {
-      return const <Map<String, dynamic>>[];
-    }
-
-    if (v is List) {
-      return v.whereType<Map<String, dynamic>>().toList();
-    }
-    if (v is Map<String, dynamic>) {
-      final keys = ['items', 'Items', 'data', 'posts', 'list', 'result', 'results'];
-      for (final k in keys) {
-        final arr = v[k];
-        if (arr is List) return arr.whereType<Map<String, dynamic>>().toList();
-        if (arr is Map<String, dynamic>) {
-          for (final kk in keys) {
-            final arr2 = arr[kk];
-            if (arr2 is List) return arr2.whereType<Map<String, dynamic>>().toList();
-          }
-        }
-      }
-    }
-    return const <Map<String, dynamic>>[];
-  }
-
-  List<models.Post>? _parsePostsAny(String body) {
-    final txt = body.trim();
-    if (txt.isEmpty) return const <models.Post>[];
-    dynamic parsed;
-    try { parsed = jsonDecode(txt); } catch (_) { return const <models.Post>[]; }
-
-    List<dynamic> arr;
-    if (parsed is List) {
-      arr = parsed;
-    } else if (parsed is Map<String, dynamic>) {
-      arr = (parsed['items'] ??
-              parsed['Items'] ??
-              parsed['data'] ??
-              parsed['posts'] ??
-              parsed['list'] ??
-              parsed['result'] ??
-              parsed['results']) as List<dynamic>? ??
-          const [];
-      if (arr.isEmpty) {
-        final data = parsed['data'];
-        if (data is Map<String, dynamic>) {
-          arr = (data['items'] ?? data['posts'] ?? data['list'] ?? data['results']) as List<dynamic>? ?? const [];
-        }
-      }
-    } else {
-      arr = const [];
-    }
-
-    return arr.whereType<Map<String, dynamic>>().map((j) => models.Post.fromJson(j)).toList();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _green050,
@@ -440,7 +846,7 @@ class _ProfilePageState extends State<ProfilePage> {
         foregroundColor: Colors.white,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: _goBackToPrevious,
+          onPressed: _handleBack,
         ),
         actions: [
           if (_isMine)
@@ -459,67 +865,96 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  void _handleBack() {
+    FocusScope.of(context).unfocus();
+
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    if (rootNav.canPop()) {
+      rootNav.pop();
+      return;
+    }
+  }
+
   Widget _buildScrollContent(BuildContext context) {
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(child: _buildProfileHeaderCard(context)),
-        const SliverToBoxAdapter(child: SizedBox(height: 12)),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6),
-            child: Row(
-              children: const [
-                Icon(Icons.article_outlined, size: 18, color: Colors.black87),
-                SizedBox(width: 6),
-                Text('Your posts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ],
+    return RefreshIndicator(
+      onRefresh: () async {
+        if (_user != null) {
+          await _loadPostsFor(_user!);
+        } else {
+          await _load();
+        }
+      },
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: _buildProfileHeaderCard(context)),
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.article_outlined, size: 18, color: Colors.black87),
+                  const SizedBox(width: 6),
+                  Text(
+                    _isMine ? 'Your posts' : 'User posts',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        if (_loadingPosts)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
+          if (_loadingPosts)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            )
+          else if (_postsError != null)
+            SliverToBoxAdapter(child: _buildError(_postsError!, onRetry: () => _loadPostsFor(_user!)))
+          else if (_posts.isEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: Text('No posts yet', style: TextStyle(color: Colors.grey))),
+              ),
+            )
+          else
+            SliverList.builder(
+              itemCount: _posts.length,
+              itemBuilder: (context, i) {
+                final p = _posts[i];
+                final pid = _pid(p);
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(8, i == 0 ? 4 : 0, 8, 8),
+                  child: PostCard(
+                    post: p,
+                    isLiked: _liked.contains(pid),
+                    likeCount: _likeCounts[pid] ?? 0,
+                    commentCount: _commentCounts[pid] ?? 0,
+                    onToggleLike: pid.isEmpty ? null : () => _toggleLikePost(pid),
+                    onCommentTap: () => _openPostDetail(p),
+                    onCardTap: () => _openPostDetail(p),
+                    onAvatarTap: null,
+                    onHashtagTap: (tag) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Hashtag: #$tag')),
+                      );
+                    },
+                  ),
+                );
+              },
             ),
-          )
-        else if (_postsError != null)
-          SliverToBoxAdapter(child: _buildError(_postsError!, onRetry: () => _loadPostsFor(_user!)))
-        else if (_posts.isEmpty)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: Text('No posts yet', style: TextStyle(color: Colors.grey))),
-            ),
-          )
-        else
-          SliverList.builder(
-            itemCount: _posts.length,
-            itemBuilder: (context, i) {
-              final p = _posts[i];
-              final pid = _pid(p);
-              return Padding(
-                padding: EdgeInsets.fromLTRB(8, i == 0 ? 4 : 0, 8, 8),
-                child: PostCard(
-                  post: p,
-                  isLiked: _liked.contains(pid),
-                  likeCount: _likeCounts[pid] ?? 0,
-                  commentCount: _commentCounts[pid] ?? 0,
-                  onToggleLike: pid.isEmpty ? null : () => _toggleLikePost(pid),
-                  onCommentTap: () => _openPostDetail(p),
-                  onCardTap: () => _openPostDetail(p),
-                  onAvatarTap: null,
-                  onHashtagTap: (tag) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Hashtag: #$tag')),
-                    );
-                  },
-                ),
-              );
-            },
-          ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
     );
   }
 
@@ -561,7 +996,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           shape: const CircleBorder(),
                           child: InkWell(
                             customBorder: const CircleBorder(),
-                            onTap: _changePhoto, // เปลี่ยนรูปอย่างเดียว
+                            onTap: _changePhoto,
                             child: const Padding(
                               padding: EdgeInsets.all(6),
                               child: Icon(Icons.edit, size: 16, color: Colors.white),
@@ -725,9 +1160,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   String get _displayName {
     final name = _user != null
-        ? [(_user!.firstName ?? '').trim(), (_user!.lastName ?? '').trim()]
-            .where((s) => s.isNotEmpty)
-            .join(' ')
+        ? [(_user!.firstName ?? '').trim(), (_user!.lastName ?? '').trim()].where((s) => s.isNotEmpty).join(' ')
         : '-';
     return name.isNotEmpty ? name : '—';
   }
@@ -749,12 +1182,6 @@ class _ProfilePageState extends State<ProfilePage> {
       return NetworkImage(_avatarUrl!);
     }
     return null;
-  }
-
-  Future<void> _goBackToPrevious() async {
-    FocusScope.of(context).unfocus();
-    if (await Navigator.of(context).maybePop()) return;
-    await Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   // -------- Edit username + phone --------
@@ -925,71 +1352,70 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Future<void> _saveProfileChanges({
-    required String username,
-    required String phone,
-    required String avatarUrl,
-  }) async {
-    safeSetState(() {
-      if (username.isNotEmpty) _usernameAlias = username;
-      _phoneNumber = phone;
-      if (avatarUrl.isNotEmpty) _avatarUrl = avatarUrl;
-    });
+ Future<void> _saveProfileChanges({
+  required String username,
+  required String phone,
+  required String avatarUrl,
+}) async {
+  if (username.isNotEmpty) _usernameAlias = username;
+  _phoneNumber = phone;
+  if (avatarUrl.isNotEmpty) _avatarUrl = avatarUrl;
+  safeSetState(() {});
 
-    if (_isMine) {
-      final sp = await SharedPreferences.getInstance();
-      if (username.isNotEmpty) await sp.setString(_kAliasKey, _usernameAlias!);
-      await sp.setString(_kPhoneKey, _phoneNumber ?? '');
-      if (avatarUrl.isNotEmpty) await sp.setString(_kAvatarUrlKey, _avatarUrl!);
-    }
-
-    try {
-      final base = AuthService.I.apiBase.endsWith('/')
-          ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
-          : AuthService.I.apiBase;
-      final headers = AuthService.I
-          .headers(extra: const {'Content-Type': 'application/json', 'Accept': 'application/json'});
-
-      final payloadVariants = <Map<String, dynamic>>[
-        {'username': username, 'phone': phone, 'avatarUrl': avatarUrl},
-        {'userName': username, 'phoneNumber': phone, 'photoUrl': avatarUrl},
-        {'alias': username, 'mobile': phone, 'avatar': avatarUrl},
-      ];
-
-      final endpoints = <Uri>[
-        Uri.parse('$base/users/me'),
-        Uri.parse('$base/users/profile/me'),
-        Uri.parse('$base/profile'),
-      ];
-
-      bool ok = false;
-      for (final uri in endpoints) {
-        for (final body in payloadVariants) {
-          try {
-            final r = await http.patch(uri, headers: headers, body: jsonEncode(body))
-                .timeout(const Duration(seconds: 10));
-            if (r.statusCode >= 200 && r.statusCode < 300) { ok = true; break; }
-            final r2 = await http.put(uri, headers: headers, body: jsonEncode(body))
-                .timeout(const Duration(seconds: 10));
-            if (r2.statusCode >= 200 && r2.statusCode < 300) { ok = true; break; }
-          } catch (_) {}
-        }
-        if (ok) break;
-      }
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? 'Profile updated' : 'Saved locally. Server update failed.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Save failed: $e')),
-      );
-    }
-
-    safeSetState(() {});
+  if (_isMine) {
+    final sp = await SharedPreferences.getInstance();
+    if (username.isNotEmpty) await sp.setString(_kAliasKey, _usernameAlias!);
+    await sp.setString(_kPhoneKey, _phoneNumber ?? '');
+    if (avatarUrl.isNotEmpty) await sp.setString(_kAvatarUrlKey, _avatarUrl!);
   }
+
+  try {
+    final base = AuthService.I.apiBase.endsWith('/')
+        ? AuthService.I.apiBase.substring(0, AuthService.I.apiBase.length - 1)
+        : AuthService.I.apiBase;
+    final headers = AuthService.I.headers(
+      extra: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+    );
+
+    final payloadVariants = <Map<String, dynamic>>[
+      {'username': username, 'phone': phone, 'avatarUrl': avatarUrl},
+      {'userName': username, 'phoneNumber': phone, 'photoUrl': avatarUrl},
+      {'alias': username, 'mobile': phone, 'avatar': avatarUrl},
+    ];
+
+    final endpoints = <Uri>[
+      Uri.parse('$base/users/me'),
+      Uri.parse('$base/users/profile/me'),
+      Uri.parse('$base/profile'),
+    ];
+
+    bool ok = false;
+    for (final uri in endpoints) {
+      for (final body in payloadVariants) {
+        try {
+          final r = await http
+              .patch(uri, headers: headers, body: jsonEncode(body))
+              .timeout(const Duration(seconds: 10));
+          if (r.statusCode >= 200 && r.statusCode < 300) { ok = true; break; }
+
+          final r2 = await http
+              .put(uri, headers: headers, body: jsonEncode(body))
+              .timeout(const Duration(seconds: 10));
+          if (r2.statusCode >= 200 && r2.statusCode < 300) { ok = true; break; }
+        } catch (_) {}
+      }
+      if (ok) break;
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(ok ? 'Profile updated' : 'Saved locally. Server update failed.')),
+    );
+  } catch (e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e')));
+  }
+}
 
   String _deriveLocalFromEmail() {
     final email = _user?.email ?? '';

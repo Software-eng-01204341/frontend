@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 
 class AppEvent {
   final String id;
