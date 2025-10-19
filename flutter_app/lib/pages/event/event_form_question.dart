@@ -1,13 +1,7 @@
 // lib/pages/event/event_form_question.dart
 import 'package:flutter/material.dart';
 import '../../services/database_service.dart';
-
-/// ===== THEME (Green / White) =====
-const _bg = Colors.white;
-const _accent = Color(0xFF7FAA3B);      // เขียวหลัก
-const _accentDark = Color(0xFF1F3A2E);  // เขียวเข้ม
-const _chip = Color(0xFFEFF4E5);        // เส้น/ฉากจางมาก
-const _fieldBg = Color(0xFFF7F9F5);
+import '../../components/app_colors.dart';
 
 class EventFormQuestionPage extends StatefulWidget {
   final String eventId;
@@ -60,7 +54,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
       builder: (ctx) => Dialog(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(26),
-          side: const BorderSide(color: _accentDark, width: 1),
+          side: const BorderSide(color: AppColors.deepGreen, width: 1),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 22),
@@ -165,9 +159,9 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
 
     return Container(
       decoration: BoxDecoration(
-        color: _bg,
+        color: AppColors.bg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _chip),
+        border: Border.all(color: AppColors.chipGrey),
         boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
       ),
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
@@ -184,7 +178,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
                   width: _ballSize,
                   height: _ballSize,
                   decoration: const BoxDecoration(
-                    color: _accent,
+                    color: AppColors.sage,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2)),
@@ -208,7 +202,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
                   text: TextSpan(
                     text: questionText,
                     style: const TextStyle(
-                      color: _accentDark,
+                      color: AppColors.deepGreen,
                       fontWeight: FontWeight.w700,
                       fontSize: 16,
                       height: 1.25,
@@ -229,7 +223,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
             decoration: InputDecoration(
               hintText: 'Your answer here',
               filled: true,
-              fillColor: _fieldBg,
+              fillColor: AppColors.bg,
               border: OutlineInputBorder(
                 borderSide: BorderSide.none,
                 borderRadius: BorderRadius.circular(12),
@@ -256,17 +250,17 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
         : const SizedBox.shrink();
 
     return Scaffold(
-      backgroundColor: _bg,
+      backgroundColor: AppColors.bg,
       appBar: AppBar(
-        backgroundColor: _bg,
+        backgroundColor: AppColors.bg,
         elevation: 0,
         centerTitle: true,
-        title: const Text('Register', style: TextStyle(color: _accentDark, fontWeight: FontWeight.w800)),
+        title: const Text('Register', style: TextStyle(color: AppColors.deepGreen, fontWeight: FontWeight.w800)),
         leadingWidth: 90,
         leading: TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
           child: const Text('Cancel',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _accentDark)),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.deepGreen)),
         ),
       ),
       body: Stack(
@@ -278,7 +272,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
           else
             ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              itemCount: _questions.length, // ❌ ไม่มี header card อีกต่อไป
+              itemCount: _questions.length, 
               separatorBuilder: (_, __) => const SizedBox(height: 14),
               itemBuilder: (_, i) {
                 final q = _questions[i];
@@ -305,7 +299,7 @@ class _EventFormQuestionPageState extends State<EventFormQuestionPage> {
             child: ElevatedButton(
               onPressed: (_submitting || _disabled) ? null : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: _accent,
+                backgroundColor: AppColors.sage,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

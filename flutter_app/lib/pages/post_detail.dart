@@ -37,10 +37,10 @@ class _PostPageState extends State<PostPage> {
   bool _likingPost = false; // in-flight guard for post like
   final Set<String> _likingCommentIds = {}; // in-flight guard for comment likes
 
-  // ✅ track ว่าเรารีเฟรชสถานะจาก /posts/:id แล้วหรือยัง
+  // track ว่าเรารีเฟรชสถานะจาก /posts/:id แล้วหรือยัง
   bool _initialRefreshed = false;
 
-  // ✅ anti-race: เพิ่ม epoch และ flag ว่าผู้ใช้เคยกดหัวใจแล้ว
+  // anti-race: เพิ่ม epoch และ flag ว่าผู้ใช้เคยกดหัวใจแล้ว
   int _likeEpoch = 0;               // เพิ่มทุกครั้งที่มี action like/unlike ในหน้า
   bool _userTouchedLike = false;    // true หลังผู้ใช้กดหัวใจครั้งแรก
 
@@ -51,7 +51,7 @@ class _PostPageState extends State<PostPage> {
     _likeCount = widget.post.likeCount;
     _commentCount = widget.post.comment;
 
-    _refreshPostLikeState(); // ✅ ดึงสถานะจริงของโพสต์จาก backend (มี guard)
+    _refreshPostLikeState(); //  ดึงสถานะจริงของโพสต์จาก backend (มี guard)
     _loadComments();
   }
 
@@ -190,7 +190,7 @@ class _PostPageState extends State<PostPage> {
     final wasLiked = _liked;
     final prevCount = _likeCount;
 
-    // ✅ Optimistic
+    //  Optimistic
     setState(() {
       _liked = !wasLiked;
       _likeCount = wasLiked ? (prevCount - 1).clamp(0, 1 << 30) : prevCount + 1;
@@ -202,7 +202,7 @@ class _PostPageState extends State<PostPage> {
       // ถ้าระหว่างรอ มีการกด like รอบใหม่ (epoch เปลี่ยน) → response นี้ล้าสมัย ไม่ต้อง apply
       if (!mounted || currentEpoch != _likeEpoch) return;
 
-      // ✅ Reconcile กันเคส backend ส่ง delta (0/1) มา
+      //  Reconcile กันเคส backend ส่ง delta (0/1) มา
       final optimisticNow = _likeCount; // หลังจาก optimistic แล้ว
       final serverVal = r.likeCount;
 
@@ -250,7 +250,7 @@ class _PostPageState extends State<PostPage> {
     final wasLiked = item.liked;
     final prevCount = item.likeCount;
 
-    // ✅ Optimistic
+    //  Optimistic
     setState(() {
       item.liked = !wasLiked;
       item.likeCount = wasLiked ? (prevCount - 1) : (prevCount + 1);
@@ -261,7 +261,7 @@ class _PostPageState extends State<PostPage> {
       if (item.id != null) {
         final r = await _db.toggleLike(targetId: item.id!, targetType: 'comment');
 
-        // ✅ Reconcile กันเคส delta
+        // Reconcile กันเคส delta
         final optimisticNow = item.likeCount;
         final serverVal = r.likeCount;
         final looksLikeDelta =
@@ -312,7 +312,7 @@ class _PostPageState extends State<PostPage> {
     m?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  // ✅ ส่งสถานะล่าสุดกลับหน้า Home เมื่อผู้ใช้กดย้อนกลับ
+  // ส่งสถานะล่าสุดกลับหน้า Home เมื่อผู้ใช้กดย้อนกลับ
   Future<bool> _onWillPop() async {
     Navigator.of(context).pop({
       'postId': widget.post.id,
@@ -357,7 +357,7 @@ class _PostPageState extends State<PostPage> {
     );
 
     return WillPopScope(
-      onWillPop: _onWillPop, // ✅ wrap เพื่อส่งค่ากลับ
+      onWillPop: _onWillPop, // wrap เพื่อส่งค่ากลับ
       child: Scaffold(
         backgroundColor: AppColors.bg,
         appBar: AppBar(

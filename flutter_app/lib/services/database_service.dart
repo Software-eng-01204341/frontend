@@ -939,7 +939,6 @@ class DatabaseService {
 
   // ---------- Categories ----------
   //=GET /categories?search=&limit=
-
   Future<List<Map<String, dynamic>>> getCategoriesFiber({
     String? search,
     int? limit,
