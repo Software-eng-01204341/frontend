@@ -88,7 +88,7 @@ const EventsPage: React.FC = () => {
         <div className="p-3 rounded border border-red-200 text-red-700">{error}</div>
       )}
 
-      {/* Create (kept for admins) */}
+      {/* Create (kept for admins)
       <form onSubmit={handleCreate} className="flex gap-2 items-end flex-wrap">
         <div className="flex flex-col">
           <label className="text-sm text-gray-600">Topic</label>
@@ -106,7 +106,7 @@ const EventsPage: React.FC = () => {
           Create Event
         </button>
         {!canCreate && <span className="text-sm text-gray-600">No permission to create</span>}
-      </form>
+      </form> */}
 
       {/* Cards */}
       {loading && (
@@ -118,7 +118,7 @@ const EventsPage: React.FC = () => {
 
       <div className="grid gap-3">
         {!loading && visible.map(ev => {
-          const id = ev.id || ev._id || "";
+          const id = ev.id || ev._id || "";          
           const status = (ev.status || '').toLowerCase();
           const pill = status === 'hidden' ? 'border-amber-200 text-amber-800 bg-amber-50' : 'border-emerald-200 text-emerald-800 bg-emerald-50';
           const fmtDate = (s?: string) => {
@@ -129,7 +129,7 @@ const EventsPage: React.FC = () => {
             if (!s) return '';
             try { return new Date(s).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); } catch { return s; }
           };
-          return (
+          return (          
             <div key={id} className="border rounded-xl p-3 bg-white">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">

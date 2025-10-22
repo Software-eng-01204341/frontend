@@ -625,6 +625,7 @@ function mapEvent(row: any): EventDoc {
   // Support two shapes:
   // 1) Raw event doc
   // 2) { event: <doc>, schedules: [...] }
+  // console.log(row)
   const x = row?.event ? row.event : row;
   const schedulesRaw = row?.schedules ?? x?.schedules;
   const schedules = Array.isArray(schedulesRaw)
@@ -639,8 +640,8 @@ function mapEvent(row: any): EventDoc {
       }))
     : undefined;
   return {
-    id: toHexId(x?.id || x?._id),
-    _id: toHexId(x?._id || x?.id),
+    id: toHexId(x.event_id),
+    _id: toHexId(x.event_id),
     node_id: toHexId(x?.node_id),
     topic: x?.topic || "",
     description: x?.description,
@@ -657,8 +658,9 @@ function mapEvent(row: any): EventDoc {
 }
 
 export async function listEvents(): Promise<EventDoc[]> {
-  const rows = await apiFetch<any>(`/event`).catch(() => [] as any);
+  const rows = await apiFetch<any>(`/event`).catch(() => [] as any);  
   const list = Array.isArray(rows) ? rows : (Array.isArray(rows?.data) ? rows.data : []);
+  console.log("Fetch events complete")
   return list.map(mapEvent);
 }
 
@@ -678,8 +680,9 @@ export async function createEvent(body: {
 }
 
 export async function deleteEvent(id: string) {
-  console.log(`delete ${encodeURIComponent(id)}`)
+  // console.log(`delete ${encodeURIComponent(id)}`)
   await apiFetch<void>(`/event/${encodeURIComponent(id)}`, { method: "DELETE" });
+  console.log(`set ${id} inactive`)
 }
 
 // -------- Event Management (participants) --------
