@@ -920,13 +920,8 @@ class DatabaseService {
     Map<String, dynamic>? postedAs, // { org_path, position_key }
     String? nodeId,
   }) async {
-<<<<<<< HEAD
-    final uri = _buildUri('/event', {});
-    // Always use multipart/form-data per backend spec, even without image.
-=======
     // Always use multipart; backend expects FormData with NodeID and postedAs.*
     final uri = _buildUri('/event', {});
->>>>>>> parent of b81e3d5 (Add event creation history page and enhance event creation API)
     final req = http.MultipartRequest('POST', uri);
     req.headers.addAll(_headers(const {'Accept': 'application/json'}));
 

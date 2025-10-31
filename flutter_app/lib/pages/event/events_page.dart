@@ -970,7 +970,7 @@ class _FabMenuState extends State<_FabMenu> with SingleTickerProviderStateMixin 
 
         // ปุ่มหลัก (+)
         Padding(
-          padding: const EdgeInsets.only(right: 16, bottom: 16),
+          padding: const EdgeInsets.only(right: 16, bottom: 72),
           child: FloatingActionButton(
             backgroundColor: widget.mainColor,
             shape: const CircleBorder(),
