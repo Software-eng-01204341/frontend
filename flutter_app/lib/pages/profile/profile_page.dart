@@ -682,7 +682,8 @@ class _ProfilePageState extends State<ProfilePage> {
     var hops = 0;
     while (hops < maxHops) {
       hops++;
-      final page = await _db.getFeed(limit: _pageLimit, cursor: cur, sort: 'time');
+      // Ask backend to filter by author directly if supported
+      final page = await _db.getFeed(limit: _pageLimit, cursor: cur, sort: 'time', authorId: uid);
       final filtered = page.items.where((p) => p.userId.trim() == uid).toList();
       out.addAll(filtered);
       if (out.length >= desired || page.nextCursor == null) {

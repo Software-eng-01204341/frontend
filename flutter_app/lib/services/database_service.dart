@@ -101,24 +101,26 @@ class DatabaseService {
   }
 
   // ---------- Feed with server-side filters (/posts/feed) ----------
-  // GET /posts/feed?limit=&cursor=&sort=&category=&role=
+  // GET /posts/feed?limit=&cursor=&sort=&category=&role=&author=
   Future<PagedResult<Post>> getFeed({
     List<String>? categories,
     List<String>? roles,
     String sort = 'time', // 'time' | 'popular'
     int limit = 20,
     String? cursor,
+    String? authorId, // optional: filter by author/user id
   }) async {
     // CSV ที่ backend ต้องการ
     final catCsv = (categories == null || categories.isEmpty) ? null : categories.join(',');
     final roleCsv = (roles == null || roles.isEmpty) ? null : roles.join(',');
 
-    final uri = _buildUri('/posts/feed', {
+    final uri = _buildUri('/posts/feed?', {
       'limit': '$limit',
       if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       if (sort.isNotEmpty) 'sort': sort,
       if (catCsv != null) 'category': catCsv,
       if (roleCsv != null) 'role': roleCsv,
+      if (authorId != null && authorId.isNotEmpty) 'author': authorId,
     });
 
     // ignore: avoid_print
