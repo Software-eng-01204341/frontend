@@ -212,8 +212,8 @@ class Post {
       profilePic: (profile ?? '').toString(),
       username: _resolveUsername(),
       category: _firstCategory(j['category']),
-      // Prefer sanitized text from API (postText/post_text) over raw message
-      message: (j['postText'] ?? j['post_text'] ?? j['message'] ?? '').toString(),
+      // Prefer censored/sanitized text from API if available
+      message: (j['censoredText'] ?? j['postText'] ?? j['post_text'] ?? j['message'] ?? '').toString(),
       likeCount: likeCount,
       comment: commentCount,
       isLiked: ((j['is_liked'] ?? j['liked'])?.toString() == 'true'),

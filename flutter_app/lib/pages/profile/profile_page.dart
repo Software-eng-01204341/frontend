@@ -629,13 +629,13 @@ class _ProfilePageState extends State<ProfilePage> {
         return;
       }
 
-      // Primary: call user-specific endpoint and filter, auto-fetch a few pages for completeness
-      final first = await _db.getPostsByUser(userId: uid, limit: _pageLimit, cursor: null);
+      // Primary: use feed endpoint with author filter to receive censored text
+      final first = await _db.getFeed(limit: _pageLimit, cursor: null, sort: 'time', authorId: uid);
       List<models.Post> onlyUser = first.items.where((p) => p.userId.trim() == uid).toList();
       var cur = first.nextCursor;
       var hops = 1;
       while (cur != null && hops < _maxPages) {
-        final pg = await _db.getPostsByUser(userId: uid, limit: _pageLimit, cursor: cur);
+        final pg = await _db.getFeed(limit: _pageLimit, cursor: cur, sort: 'time', authorId: uid);
         final add = pg.items.where((p) => p.userId.trim() == uid).toList();
         if (add.isNotEmpty) onlyUser.addAll(add);
         cur = pg.nextCursor;
@@ -701,7 +701,7 @@ class _ProfilePageState extends State<ProfilePage> {
     safeSetState(() { _postsFetchingMore = true; });
     try {
       if ((_postsNextCursor ?? '').isNotEmpty) {
-        final page = await _db.getPostsByUser(userId: uid, limit: _pageLimit, cursor: _postsNextCursor);
+        final page = await _db.getFeed(limit: _pageLimit, cursor: _postsNextCursor, sort: 'time', authorId: uid);
         final onlyUser = page.items.where((p) => p.userId.trim() == uid).toList();
         final withName = _mapPostsWithProfileName(onlyUser, owner: _user);
         if (!mounted) return;
