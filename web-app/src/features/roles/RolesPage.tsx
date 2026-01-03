@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { OrgUnitNode, Policy, Position, MembershipWithUser, User } from "../../types";
-import { getOrgTree, listPolicies, createPolicy, upsertPolicy, deletePolicy, getPositions, getUsersPaged, createMembership, deactivateMembership, listMembershipsWithUsers } from "../../services/api";
+import { getOrgTree, listPolicies, createPolicy, upsertPolicy, deletePolicy, getPositions, getUsersPaged, createMembership, deactivateMembership, listMembershipsWithUsers, createOrgUnit } from "../../services/api";
 import { apiFetch } from "../../services/api";
 import useAbilities from "../../hooks/useAbilities";
 
@@ -13,6 +13,9 @@ const ALL_ACTIONS = [
   "membership:assign",
   "membership:revoke",
   "position:create",
+  "organize:create",
+  "policy:write",
+  "organize:create",
   "policy:write",
 ];
 
@@ -197,6 +200,7 @@ const OrgPoliciesPage: React.FC = () => {
   // Abilities for the selected node
   const { abilities, loading: loadingAbilities, refetch: refetchAbilities } = useAbilities(selectedOrg);
   const canCreatePosition = abilities["position:create"] === true;
+  const canOrganizeCreate = abilities["organize:create"] === true;
   const canPolicyWrite = abilities["policy:write"] === true;
 
   // Load tree on mount
@@ -249,6 +253,17 @@ const OrgPoliciesPage: React.FC = () => {
     try { setOrgMemberships(await listMembershipsWithUsers(selectedOrg)); } catch { setOrgMemberships([]); }
   };
   useEffect(() => { refreshOrgMemberships(); /* eslint-disable react-hooks/exhaustive-deps */ }, [selectedOrg]);
+
+  // Refresh org tree (used after creating a new node)
+  const refreshTree = async () => {
+    try {
+      setLoadingTree(true);
+      const t = await getOrgTree();
+      setTree(t || []);
+    } finally {
+      setLoadingTree(false);
+    }
+  };
 
   const onCreate = async (p: Policy) => {
     const saved = await createPolicy(p);
@@ -481,6 +496,14 @@ const OrgPoliciesPage: React.FC = () => {
             {loadingAbilities && <span className="text-xs text-gray-500">Checking permissions…</span>}
           </div>
         </div>
+        {/* Create Org Unit (sub-node) */}
+        <div className="border rounded p-3">
+          <h3 className="font-medium mb-2">Create Org Unit (sub-node)</h3>
+          <div className="flex items-center gap-2">
+            <CreateOrgNodeInline selectedOrg={selectedOrg} canCreate={canOrganizeCreate} onCreated={refreshTree} />
+            {!canOrganizeCreate && <span className="text-xs text-orange-600">You don’t have permission at {selectedOrg}.</span>}
+          </div>
+        </div>
         <div className="flex items-center justify-between">
           <h2 className="font-semibold text-emerald-800">Permissions</h2>
           {loadingPolicies && <span className="text-xs text-gray-500">Loading…</span>}
@@ -600,6 +623,35 @@ const CreatePositionInline: React.FC<{ selectedOrg: string; canCreate: boolean }
       <input className="border rounded px-2 py-1 text-sm" placeholder="position key (e.g., head)" value={key} onChange={e => setKey(e.target.value)} />
       <input className="border rounded px-2 py-1 text-sm" placeholder="label (optional)" value={label} onChange={e => setLabel(e.target.value)} />
       <button onClick={create} disabled={!canCreate || saving} title={canCreate ? 'Create position' : `You don't have permission at ${selectedOrg}.`} className={`px-2 py-1 text-xs border rounded ${!canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>Create</button>
+    </div>
+  );
+};
+
+// Inline create org unit form
+const CreateOrgNodeInline: React.FC<{ selectedOrg: string; canCreate: boolean; onCreated?: () => void }> = ({ selectedOrg, canCreate, onCreated }) => {
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [saving, setSaving] = useState(false);
+  const create = async () => {
+    const nm = name.trim();
+    const sg = slug.trim();
+    if (!nm) return;
+    if (!canCreate) { alert(`You don't have permission at ${selectedOrg}.`); return; }
+    try {
+      setSaving(true);
+      await createOrgUnit({ parent_path: selectedOrg, name: { en: nm } as any, slug: sg || undefined, type: 'unit', path: '' } as any);
+      setName(""); setSlug("");
+      alert('Org unit created');
+      onCreated && onCreated();
+    } catch (e: any) {
+      alert(e?.message || 'Failed to create org unit');
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <input className="border rounded px-2 py-1 text-sm" placeholder="name (e.g., Computer Engineering)" value={name} onChange={e => setName(e.target.value)} />
+      <input className="border rounded px-2 py-1 text-sm" placeholder="slug (optional)" value={slug} onChange={e => setSlug(e.target.value)} />
+      <button onClick={create} disabled={!canCreate || saving || !name.trim()} title={canCreate ? 'Create sub-node' : `You don't have permission at ${selectedOrg}.`} className={`px-2 py-1 text-xs border rounded ${!canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>Create</button>
     </div>
   );
 };

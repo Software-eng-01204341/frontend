@@ -11,6 +11,7 @@ const DEFAULT_KEYS = [
   'event:manage',
   'post:create',
   'post:moderate',
+  'organize:create'
 ];
 
 export function useAbilities(orgPath?: string) {

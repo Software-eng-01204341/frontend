@@ -70,13 +70,13 @@ const Login: React.FC = () => {
         </button>
 
         <div className="mt-4 text-center">
-          <button
+          {/* <button
             type="button"
             onClick={startOAuth}
             className="text-sm underline"
           >
-            Sign in with University OAuth (later)
-          </button>
+            Sign in
+          </button> */}
         </div>
       </form>
     </div>

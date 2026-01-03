@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { PostDoc, CommentDoc } from "../../types";
 import { listComments, createComment, deletePost, deleteComment } from "../../services/api";
-
+import { resolveMediaUrl } from "../../components/media";
 type Props = {
   post: PostDoc;
   onStatusChange?: (id: string, status: "active" | "hidden") => void;
@@ -72,52 +72,54 @@ export default function PostCard({ post, onStatusChange, onDelete }: Props) {
   const created = useMemo(() => formatDT(post.created_at || post.timestamp), [post]);
   const updated = useMemo(() => formatDT(post.updated_at), [post]);
 
-  const media = Array.isArray(post.media) ? post.media : [];
+const media = Array.isArray(post.media) ? post.media : [];
+const mediaUrls = useMemo(() => media.map(resolveMediaUrl), [media]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (!overlayUrl) return;
-      if (e.key === "Escape") {
-        setOverlayUrl(null);
-        setOverlayIndex(null);
-      } else if (e.key === "ArrowRight") {
-        if (media.length > 1 && overlayIndex !== null) {
-          const next = (overlayIndex + 1) % media.length;
-          setOverlayIndex(next);
-          setOverlayUrl(media[next]);
-        }
-      } else if (e.key === "ArrowLeft") {
-        if (media.length > 1 && overlayIndex !== null) {
-          const prev = (overlayIndex - 1 + media.length) % media.length;
-          setOverlayIndex(prev);
-          setOverlayUrl(media[prev]);
-        }
+useEffect(() => {
+  function onKey(e: KeyboardEvent) {
+    if (!overlayUrl) return;
+    if (e.key === "Escape") {
+      setOverlayUrl(null);
+      setOverlayIndex(null);
+    } else if (e.key === "ArrowRight") {
+      if (mediaUrls.length > 1 && overlayIndex !== null) {
+        const next = (overlayIndex + 1) % mediaUrls.length;
+        setOverlayIndex(next);
+        setOverlayUrl(mediaUrls[next]);
+      }
+    } else if (e.key === "ArrowLeft") {
+      if (mediaUrls.length > 1 && overlayIndex !== null) {
+        const prev = (overlayIndex - 1 + mediaUrls.length) % mediaUrls.length;
+        setOverlayIndex(prev);
+        setOverlayUrl(mediaUrls[prev]);
       }
     }
-    if (overlayUrl) window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [overlayUrl, overlayIndex, media]);
+  }
+  if (overlayUrl) window.addEventListener("keydown", onKey);
+  return () => window.removeEventListener("keydown", onKey);
+}, [overlayUrl, overlayIndex, mediaUrls]);
 
   function isVideoUrl(url: string) {
     const u = (url || "").split("?")[0].toLowerCase();
     return /\.(mp4|webm|ogg|ogv|mov|m4v)$/.test(u);
   }
 
-  function openOverlayAt(i: number) {
-    if (!media[i]) return;
-    setOverlayIndex(i);
-    setOverlayUrl(media[i]);
-  }
+
   function closeOverlay() {
     setOverlayUrl(null);
     setOverlayIndex(null);
   }
+  function openOverlayAt(i: number) {
+  if (!mediaUrls[i]) return;
+  setOverlayIndex(i);
+  setOverlayUrl(mediaUrls[i]);
+}
   function go(delta: number) {
-    if (overlayIndex === null || media.length < 2) return;
-    const next = (overlayIndex + delta + media.length) % media.length;
-    setOverlayIndex(next);
-    setOverlayUrl(media[next]);
-  }
+  if (overlayIndex === null || mediaUrls.length < 2) return;
+  const next = (overlayIndex + delta + mediaUrls.length) % mediaUrls.length;
+  setOverlayIndex(next);
+  setOverlayUrl(mediaUrls[next]);
+}
 
   async function toggleComments() {
     setExpanded(v => !v);

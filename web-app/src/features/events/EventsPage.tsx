@@ -15,7 +15,7 @@ const EventsPage: React.FC = () => {
   // Create form state (minimal)
   const [topic, setTopic] = useState("");
   const [nodeIdHex, setNodeIdHex] = useState("");
-  const [orgOfContent, setOrgOfContent] = useState("/"); 
+  const [orgOfContent, setOrgOfContent] = useState("/");
 
   async function refetch() {
     setLoading(true);
@@ -24,9 +24,9 @@ const EventsPage: React.FC = () => {
       const [perm, list] = await Promise.all([
         getAbilitiesWhere("event:create").catch(() => ({ orgs: [] } as any)),
         listEvents(),
-      ]);    
+      ]);
       const filterlist = list.filter(item => item.status === "active");
-      
+
       setOrgs(perm?.orgs || []);
       setRows(Array.isArray(filterlist) ? filterlist : []);
     } catch (e: any) {

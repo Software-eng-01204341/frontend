@@ -15,7 +15,7 @@ const PendingEventsPage: React.FC = () => {
   // Create form state (minimal)
   const [topic, setTopic] = useState("");
   const [nodeIdHex, setNodeIdHex] = useState("");
-  const [orgOfContent, setOrgOfContent] = useState("/"); 
+  const [orgOfContent, setOrgOfContent] = useState("/");
 
   async function refetch() {
     setLoading(true);
@@ -26,9 +26,9 @@ const PendingEventsPage: React.FC = () => {
         listEvents(),
       ]);
       console.log(list)
-    //   console.log(list[0]['visibility']['access']);
+      //   console.log(list[0]['visibility']['access']);
       const filterlist = list.filter(item => item.status === "pending");
-    //   console.log(list);
+      //   console.log(list);
       setOrgs(perm?.orgs || []);
       setRows(Array.isArray(filterlist) ? filterlist : []);
     } catch (e: any) {
@@ -76,7 +76,7 @@ const PendingEventsPage: React.FC = () => {
       setRows(prev);
     }
   }
-  
+
   async function handleAccept(id?: string) {
     if (!id) return;
     if (!window.confirm("Accept this event?")) return;
@@ -132,7 +132,7 @@ const PendingEventsPage: React.FC = () => {
       <div className="grid gap-3">
         {!loading && visible.map(ev => {
           const id = ev.id || ev._id || "";
-        //   console.log(ev);
+          //   console.log(ev);
           const status = (ev.status || '').toLowerCase();
           const pill = status === 'hidden' ? 'border-amber-200 text-amber-800 bg-amber-50' : 'border-emerald-200 text-emerald-800 bg-emerald-50';
           const fmtDate = (s?: string) => {
@@ -210,22 +210,22 @@ const PendingEventsPage: React.FC = () => {
                     })}
                   </div>
                 </div>
-            )}
+              )}
 
-                <div className="mt-3 flex items-center justify-end">
-                    <button
-                    className="text-green-700 text-sm px-2 py-1 border rounded border-green-200 cursor-pointer hover:bg-green-50"
-                    onClick={() => handleAccept(id)}
-                    >
-                    Accept
-                    </button>
-                    <button
-                    className="text-red-700 text-sm px-2 py-1 border rounded border-red-200 cursor-pointer hover:bg-red-50"
-                    onClick={() => handleDelete(id)}
-                    >
-                    Reject
-                    </button>
-                </div>
+              <div className="mt-3 flex items-center justify-end">
+                <button
+                  className="text-green-700 text-sm px-2 py-1 border rounded border-green-200 cursor-pointer hover:bg-green-50"
+                  onClick={() => handleAccept(id)}
+                >
+                  Accept
+                </button>
+                <button
+                  className="text-red-700 text-sm px-2 py-1 border rounded border-red-200 cursor-pointer hover:bg-red-50"
+                  onClick={() => handleDelete(id)}
+                >
+                  Reject
+                </button>
+              </div>
             </div>
           );
         })}
