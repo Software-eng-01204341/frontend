@@ -1,0 +1,13 @@
+services:
+  frontend:
+    image: kucom-frontend
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:5173"
+    volumes:
+      - .:/app
+      - /app/node_modules
+      # CMD ["npm", "run", "dev","--","--host","0.0.0.0"]
+    command: npm run dev -- --host 0.0.0.0
