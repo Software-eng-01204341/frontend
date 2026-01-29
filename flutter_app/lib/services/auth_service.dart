@@ -16,7 +16,8 @@ class AuthService {
   // To override at build: flutter run --dart-define=API_BASE_URL=http://host:port
   final String base = const String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://45.144.166.252:46603',
+    // Set local host
+    defaultValue: 'http://127.0.0.1:8000',
   );
 
   String? _token;
@@ -181,6 +182,55 @@ class AuthService {
     final data = jsonDecode(body);
     return data is Map<String, dynamic> ? data : <String, dynamic>{};
   }
+
+  /// BIG ADD (auto assign membership)
+  /// Auto assign Computer Engineering membership
+Future<Map<String, dynamic>> assignComputerEngineerAutoFiber() async {
+
+  // 1) Get my profile
+  final profile = await me();
+
+  final userId = profile['id']?.toString();
+  if (userId == null || userId.isEmpty) {
+    throw Exception('Cannot get user ID from profile');
+  }
+
+  // 2) POST /memberships
+  final uri = apiUri('/memberships');
+  final res = await http.post(
+    uri,
+    headers: {
+      ...headers(),
+      'Content-Type': 'application/json',
+    },
+    body: jsonEncode({
+      'active': true,
+      'org_path': '/fac/eng/com',
+      'position_key': 'first_jobber',
+      'user_id': userId,
+    }),
+  ).timeout(const Duration(seconds: 12));
+
+
+  // 3) Handle response
+  if (res.statusCode == 409) {
+    // Already assigned → OK
+    return {};
+  }
+
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw Exception(
+      'Assign membership failed: ${res.statusCode} ${res.body}',
+    );
+  }
+
+  final body = res.body.trim();
+  if (body.isEmpty) return {};
+
+  final decoded = jsonDecode(body);
+  return decoded is Map<String, dynamic> ? decoded : {};
+}
+
 
   /// POST /verify-otp { email, otp }
   Future<void> verifyOtp({required String email, required String otp}) async {

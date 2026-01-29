@@ -3,7 +3,10 @@ import 'package:flutter_app/services/auth_service.dart';
 import 'package:flutter_app/pages/login/otp_page.dart';
 
 class SignUpPage extends StatefulWidget {
-  const SignUpPage({super.key});
+  // Big ADD here
+  final VoidCallback? onLoggedIn;
+  // 
+  const SignUpPage({super.key, this.onLoggedIn});
 
   @override
   State<SignUpPage> createState() => _SignUpPageState();
@@ -113,13 +116,25 @@ class _SignUpPageState extends State<SignUpPage> {
       );
       await AuthService.I.register(payload);
 
+      // Big ADD
+      await AuthService.I.login(email, pw);
+      debugPrint('[signup] logged in');
+
+      await AuthService.I.assignComputerEngineerAutoFiber();
+      debugPrint('[signup] assigned computer engineer auto fiber');
+      // 
+
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Registered. Check email for OTP.')),
-      );
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => OtpPage(email: email, payload: payload)),
-      );
+       // Turnoff OTP
+      // ScaffoldMessenger.of(context).showSnackBar(
+      //   const SnackBar(content: Text('Registered. Check email for OTP.')),
+      // );
+      // Navigator.of(context).push(
+      //   MaterialPageRoute(builder: (_) => OtpPage(email: email, payload: payload)),
+      // );
+      widget.onLoggedIn?.call();
+      Navigator.of(context).pop();
+
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {

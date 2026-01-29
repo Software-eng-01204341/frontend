@@ -173,7 +173,8 @@ class _LoginPageState extends State<LoginPage> {
                               ? null
                               : () {
                                   Navigator.of(context).push(
-                                    MaterialPageRoute(builder: (_) => const SignUpPage()),
+                                    // Big ADD here
+                                    MaterialPageRoute(builder: (_) =>  SignUpPage(onLoggedIn: widget.onLoggedIn)),
                                   );
                                 },
                           style: ElevatedButton.styleFrom(
